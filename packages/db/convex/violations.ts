@@ -96,9 +96,13 @@ export const inviteCodes = (text: string) =>
     ),
   ].map((m) => m[1]);
 
-// "ghost" anywhere in a link, with or without https://, such as https://ghost-watch.xyz/app.
-const BLOCKED_LINK =
-  /(?:https?:\/\/|www\.)\S*ghost\S*|\b[\w.-]*ghost[\w.-]*\.(?:com|net|org|io|xyz|gg|me|app|site|top|shop|online|link|ru|cn)\b\S*/i;
+const BLOCKED_LINK_PATTERNS = [/ghost/i];
 
-/** The first blocked link in the text, or undefined. These are banned without asking Jev. */
-export const blockedLink = (text: string) => text.match(BLOCKED_LINK)?.[0];
+export const blockedLink = (text: string) =>
+  text
+    .split(/\s+/)
+    .find(
+      (word) =>
+        LINK.test(word) &&
+        BLOCKED_LINK_PATTERNS.some((pattern) => pattern.test(word)),
+    );
