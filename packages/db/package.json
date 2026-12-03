@@ -21,8 +21,8 @@
     "@convex-dev/rate-limiter": "^0.4.0",
     "@slack/web-api": "^6.8.1",
     "algoliasearch": "^4.17.0",
-    "convex": "^1.46.0",
-    "convex-helpers": "^0.1.124",
+    "convex": "^1.51.0",
+    "convex-helpers": "^0.1.137",
     "discord.js": "^14.27.0",
     "lodash": "^4.17.21"
   },
