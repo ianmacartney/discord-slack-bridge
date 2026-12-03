@@ -245,6 +245,7 @@ const VIOLATION_KINDS = new Set<string>([
   ...CLASSIFIED_VIOLATIONS,
   "raid",
   "discord_invite",
+  "blocked_link",
   "dm_solicitation",
 ]);
 
@@ -676,6 +677,22 @@ export const banForInvite = internalMutation({
       "discord_invite",
       undefined,
       `Posted an invite to another Discord server (discord.gg/${code})`,
+      "ban",
+    );
+    return null;
+  },
+});
+
+export const banForBlockedLink = internalMutation({
+  args: { messageId: v.id("messages"), link: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { messageId, link }) => {
+    await handleViolation(
+      ctx,
+      messageId,
+      "blocked_link",
+      undefined,
+      `Posted a blocked link (${link.slice(0, 200)})`,
       "ban",
     );
     return null;

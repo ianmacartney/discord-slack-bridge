@@ -36,6 +36,7 @@ export const VIOLATION_TITLES: Record<string, string> = {
   raid: "Spam raid across channels",
   mass_mention: "@everyone or @here used",
   discord_invite: "Invite to another Discord server",
+  blocked_link: "Blocked link",
 };
 
 // 5 minutes for a mild ping, up to 15 for an aggressive or rude one.
@@ -94,3 +95,10 @@ export const inviteCodes = (text: string) =>
       /(?:discord\.gg|discord(?:app)?\.com\/invite)\/([\w-]+)/gi,
     ),
   ].map((m) => m[1]);
+
+// "ghost" anywhere in a link, with or without https://, such as https://ghost-watch.xyz/app.
+const BLOCKED_LINK =
+  /(?:https?:\/\/|www\.)\S*ghost\S*|\b[\w.-]*ghost[\w.-]*\.(?:com|net|org|io|xyz|gg|me|app|site|top|shop|online|link|ru|cn)\b\S*/i;
+
+/** The first blocked link in the text, or undefined. These are banned without asking Jev. */
+export const blockedLink = (text: string) => text.match(BLOCKED_LINK)?.[0];
