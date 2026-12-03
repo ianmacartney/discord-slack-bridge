@@ -2,15 +2,20 @@
 import { getServiceToken } from "convex/server";
 
 const GATEWAY_URL = "https://ai-gateway.convex.dev";
+// Zero data retention: providers must not store or train on our requests. A model with no ZDR endpoint fails instead.
+const PROVIDER = { zdr: true, data_collection: "deny" };
 
-export const callGateway = async <T>(path: string, body: unknown) => {
+export const callGateway = async <T>(
+  path: string,
+  body: Record<string, unknown>,
+) => {
   const response = await fetch(`${GATEWAY_URL}${path}`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${await getServiceToken("ai-gateway")}`,
     },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ ...body, provider: PROVIDER }),
   });
   if (!response.ok) {
     throw new Error(
