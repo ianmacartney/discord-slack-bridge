@@ -36,6 +36,7 @@ export const VIOLATION_TITLES: Record<string, string> = {
   raid: "Spam raid across channels",
   mass_mention: "@everyone or @here used",
   discord_invite: "Invite to another Discord server",
+  blocked_link: "Blocked link",
 };
 
 // 5 minutes for a mild ping, up to 15 for an aggressive or rude one.
@@ -94,3 +95,12 @@ export const inviteCodes = (text: string) =>
       /(?:discord\.gg|discord(?:app)?\.com\/invite)\/([\w-]+)/gi,
     ),
   ].map((m) => m[1]);
+
+const BLOCKED_HOSTS = [/(^|\.)ghost-?watch\./i];
+
+const LINK_WITH_HOST = /(?:https?:\/\/)?((?:[\w-]+\.)+[a-z]{2,})\S*/gi;
+
+export const blockedLink = (text: string) =>
+  [...text.matchAll(LINK_WITH_HOST)].find(([, host]) =>
+    BLOCKED_HOSTS.some((pattern) => host.search(pattern) !== -1),
+  )?.[0];
