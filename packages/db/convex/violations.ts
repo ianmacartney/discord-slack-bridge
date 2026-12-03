@@ -96,13 +96,11 @@ export const inviteCodes = (text: string) =>
     ),
   ].map((m) => m[1]);
 
-const BLOCKED_LINK_PATTERNS = [/ghost/i];
+const BLOCKED_HOSTS = [/(^|\.)ghost-?watch\./i];
+
+const LINK_WITH_HOST = /(?:https?:\/\/)?((?:[\w-]+\.)+[a-z]{2,})\S*/gi;
 
 export const blockedLink = (text: string) =>
-  text
-    .split(/\s+/)
-    .find(
-      (word) =>
-        LINK.test(word) &&
-        BLOCKED_LINK_PATTERNS.some((pattern) => pattern.test(word)),
-    );
+  [...text.matchAll(LINK_WITH_HOST)].find(([, host]) =>
+    BLOCKED_HOSTS.some((pattern) => host.search(pattern) !== -1),
+  )?.[0];

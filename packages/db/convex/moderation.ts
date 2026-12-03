@@ -139,7 +139,11 @@ async function handleViolation(
   const memberForAMonth =
     !!author.joinedTimestamp &&
     Date.now() - author.joinedTimestamp > 30 * 86_400_000;
-  if (kind === "raid" && punishment === "ban" && memberForAMonth) {
+  if (
+    ["raid", "blocked_link"].includes(kind) &&
+    punishment === "ban" &&
+    memberForAMonth
+  ) {
     reason += "; member for 30+ days, a mod decides";
     punishment = "timeout";
   }
