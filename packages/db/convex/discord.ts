@@ -14,7 +14,7 @@ import {
 import { apiMutation } from "./apiFunctions";
 import { limitPerPerson } from "./limits";
 import { checkRaid } from "./moderation";
-import { inviteCodes } from "./violations";
+import { blockedLink, inviteCodes } from "./violations";
 import {
   DiscordChannel,
   DiscordMessage,
@@ -210,10 +210,20 @@ export const receiveMessage = apiMutation({
       });
     }
 
+    // A blocked link is banned outright, so Jev never sees the message.
+    const link = checkable ? blockedLink(message.content) : undefined;
+    if (link) {
+      await ctx.scheduler.runAfter(0, internal.moderation.banForBlockedLink, {
+        messageId,
+        link,
+      });
+    }
+
     // Classifying is how a message gets forwarded, so a private channel still counts if it's the /forwardfrom channel.
     if (
       fromPerson &&
       !partOfRaid &&
+      !link &&
       (!privateChannel ||
         (!thread &&
           (await ctx.db.query("guildSettings").take(50)).some(
