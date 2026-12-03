@@ -210,7 +210,6 @@ export const receiveMessage = apiMutation({
       });
     }
 
-    // A blocked link is banned outright, so Jev never sees the message.
     const link = checkable ? blockedLink(message.content) : undefined;
     if (link) {
       await ctx.scheduler.runAfter(0, internal.moderation.banForBlockedLink, {
