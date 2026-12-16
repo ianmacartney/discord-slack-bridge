@@ -5,7 +5,6 @@ import {
   ChannelType,
   ChatInputCommandInteraction,
   ComponentType,
-  Guild,
   MessageFlags,
   PermissionFlagsBits as P,
   SlashCommandBuilder,
@@ -17,16 +16,19 @@ const COMMANDS = {
   ruleschannel: {
     label: "Rules channel",
     description: "Choose the rules channel the bot's reminders link to",
+    key: "rulesChannelId",
     max: 1,
   },
   selfpromochannel: {
     label: "Self-promo channel",
     description: "Choose where Convex-related self-promotion belongs",
+    key: "selfPromoChannelId",
     max: 1,
   },
   vip: {
     label: "VIP channels",
     description: "Choose channels where nothing is banned automatically",
+    key: "vipChannelIds",
     max: 25,
   },
 } as const;
@@ -36,17 +38,13 @@ const PICK_SECONDS = 120;
 
 export const CHANNEL_SETTING_COMMANDS = Object.keys(COMMANDS);
 
-export async function registerChannelSettingCommands(guild: Guild) {
-  for (const [name, { description }] of Object.entries(COMMANDS)) {
-    await guild.commands.create(
-      new SlashCommandBuilder()
-        .setName(name)
-        .setDescription(description)
-        .setDefaultMemberPermissions(P.ManageMessages)
-        .toJSON(),
-    );
-  }
-}
+export const channelSettingCommands = Object.entries(COMMANDS).map(
+  ([name, { description }]) =>
+    new SlashCommandBuilder()
+      .setName(name)
+      .setDescription(description)
+      .setDefaultMemberPermissions(P.ManageMessages),
+);
 
 const channelList = (ids: string[]) =>
   ids.length ? ids.map((id) => `<#${id}>`).join(", ") : "none";
@@ -67,19 +65,13 @@ export async function handleChannelSettingCommand(
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   try {
     const name = interaction.commandName as Name;
-    const { label, max } = COMMANDS[name];
+    const { label, key, max } = COMMANDS[name];
     const current = await convex.query(api.guildSettings.getChannelSettings, {
       guildId: guild.id,
       apiToken,
     });
-    const ids =
-      name === "vip"
-        ? current.vipChannelIds ?? []
-        : [
-            name === "ruleschannel"
-              ? current.rulesChannelId
-              : current.selfPromoChannelId,
-          ].filter((id): id is string => !!id);
+    const value = current[key];
+    const ids = Array.isArray(value) ? value : value ? [value] : [];
 
     const picker = await interaction.editReply({
       content: `${label}: ${channelList(ids)}. Pick ${max === 1 ? "one" : "any"} below, or clear it to unset.`,
@@ -116,12 +108,7 @@ export async function handleChannelSettingCommand(
     const chosen = pick.values;
     await convex.mutation(api.guildSettings.setChannelSettings, {
       guildId: guild.id,
-      patch:
-        name === "vip"
-          ? { vipChannelIds: chosen }
-          : name === "ruleschannel"
-            ? { rulesChannelId: chosen[0] ?? null }
-            : { selfPromoChannelId: chosen[0] ?? null },
+      patch: { [key]: max === 1 ? chosen[0] ?? null : chosen },
       apiToken,
     });
     const change = `${label} set to ${channelList(chosen)}.`;

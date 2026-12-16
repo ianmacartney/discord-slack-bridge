@@ -37,6 +37,9 @@ export const VIOLATION_TITLES: Record<string, string> = {
   mass_mention: "@everyone or @here used",
   discord_invite: "Invite to another Discord server",
   blocked_link: "Blocked link",
+  harassment: "Harassment detected",
+  team_ping: "Pinged the Convex team",
+  convex_self_promo: "Self-promotion outside the self-promo channel",
 };
 
 // 5 minutes for a mild ping, up to 15 for an aggressive or rude one.
@@ -104,3 +107,5 @@ export const blockedLink = (text: string) =>
   [...text.matchAll(LINK_WITH_HOST)].find(([, host]) =>
     BLOCKED_HOSTS.some((pattern) => host.search(pattern) !== -1),
   )?.[0];
+
+export type Outcome = "ban" | "timeout" | "delete" | "reminder";

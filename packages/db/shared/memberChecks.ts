@@ -20,7 +20,18 @@ export const MODERATOR_PERMISSIONS = [
 const rolesOf = (guild: APIGuild, member: APIGuildMember) =>
   guild.roles.filter((r) => r.id === guild.id || member.roles.includes(r.id));
 
-export const isModerator = (guild: APIGuild, member: APIGuildMember) =>
+export const idList = (value: string | undefined) =>
+  (value ?? "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+
+export const isModerator = (
+  guild: APIGuild,
+  member: APIGuildMember,
+  moderatorRoleIds: string[] = [],
+) =>
+  member.roles.some((id) => moderatorRoleIds.includes(id)) ||
   new PermissionsBitField(
     rolesOf(guild, member).map((r) => BigInt(r.permissions)),
   ).any(MODERATOR_PERMISSIONS);

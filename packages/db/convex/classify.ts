@@ -121,6 +121,7 @@ const messageWithContext = v.object({
   replyTo: v.optional(earlierMessage),
   mentionedPeople: v.number(),
   isModerator: v.boolean(),
+  guildId: v.optional(v.string()),
 });
 
 export const getMessageForClassification = internalQuery({
@@ -129,6 +130,7 @@ export const getMessageForClassification = internalQuery({
   handler: async ({ db }, { messageId }) => {
     const message = await db.get("messages", messageId);
     if (!message || !message.cleanContent.trim()) return null;
+
     const [thread, earlier, replied] = await Promise.all([
       message.threadId ? db.get("threads", message.threadId) : null,
       db
@@ -148,16 +150,20 @@ export const getMessageForClassification = internalQuery({
             .unique()
         : null,
     ]);
+
     const name = async (m: Doc<"messages">) => {
       const user = await db.get("users", m.authorId);
       return user?.displayName ?? user?.username ?? "unknown";
     };
+
     const brief = async (m: Doc<"messages">) => ({
       author: await name(m),
       text: m.cleanContent.slice(0, MAX_EARLIER_CHARS),
     });
+
     const kept = (m: Doc<"messages"> | null): m is Doc<"messages"> =>
       !!m && !m.deleted && !!m.cleanContent.trim();
+
     return {
       text: message.cleanContent.slice(0, MAX_MESSAGE_CHARS),
       author: await name(message),
@@ -170,7 +176,8 @@ export const getMessageForClassification = internalQuery({
           ? await brief(replied)
           : undefined,
       mentionedPeople: new Set(message.content.match(/<@!?\d+>/g)).size,
-      isModerator: !!message.fromModerator,
+      isModerator: !!message.fromModerator || !!message.fromTeam,
+      guildId: message.guildId,
     };
   },
 });
@@ -189,7 +196,9 @@ export const suggestReason = internalAction({
       await ctx.runQuery(internal.classify.getMessageByDiscordId, {
         discordMessageId,
       });
+
     if (!message) return "Removed by a moderator";
+
     const { answers } = await decide(
       { message: message.text, author: message.author },
       {
@@ -214,8 +223,10 @@ export const getMessageByDiscordId = internalQuery({
       .query("messages")
       .withIndex("id", (q) => q.eq("id", discordMessageId))
       .unique();
+
     if (!message || !message.cleanContent.trim()) return null;
     const author = await db.get("users", message.authorId);
+
     return {
       text: message.cleanContent.slice(0, MAX_MESSAGE_CHARS),
       author: author?.displayName ?? author?.username ?? "unknown",
@@ -265,7 +276,7 @@ export const judgeRaid = internalAction({
     const channels = new Set(state.posts.map((p) => p.channel)).size;
     console.log(
       `raid (${state.trigger}): ${state.posts.length} messages in ${channels} channels over ${state.spreadSeconds}s, ` +
-        `spam ${spamScore.toFixed(2)} → ${spamScore >= THRESHOLD_DEFAULTS.raid ? "ban" : "ignore"}`,
+        `spam ${spamScore.toFixed(2)}`,
     );
     await ctx.runMutation(internal.moderation.settleRaid, {
       raidId,
@@ -291,6 +302,9 @@ export const classifyMessage = internalAction({
     );
 
     if (!message) return null;
+    const config = await ctx.runQuery(internal.guildSettings.forGuild, {
+      guildId: message.guildId,
+    });
 
     const state = {
       message: message.text,
@@ -304,7 +318,11 @@ export const classifyMessage = internalAction({
 
     // Moderators only get the support check, so nothing else Jev could say applies to them.
     if (message.isModerator) {
-      const { answers } = await decide(state, { dm: dmQuestion(true) });
+      const { answers } = await decide(
+        state,
+        { dm: dmQuestion(true) },
+        config.decisionModel,
+      );
       const dmScore = answers.dm.type === "noul" ? answers.dm.noul : 0;
       console.log(
         `support check on moderator ${message.author}: "${message.text.slice(0, 60)}" (dm ${dmScore})`,
@@ -317,18 +335,22 @@ export const classifyMessage = internalAction({
       return null;
     }
 
-    const { answers } = await decide(state, {
-      category: {
-        type: "choice",
-        instructions:
-          "Which category best describes this Discord message?" +
-          ONLY_THE_MESSAGE,
-        criteria: MESSAGE_CATEGORIES,
+    const { answers } = await decide(
+      state,
+      {
+        category: {
+          type: "choice",
+          instructions:
+            "Which category best describes this Discord message?" +
+            ONLY_THE_MESSAGE,
+          criteria: MESSAGE_CATEGORIES,
+        },
+        ban: BAN_QUESTION,
+        dm: dmQuestion(message.isModerator),
+        ...(pingedTeam ? TEAM_PING_QUESTIONS : {}),
       },
-      ban: BAN_QUESTION,
-      dm: dmQuestion(message.isModerator),
-      ...(pingedTeam ? TEAM_PING_QUESTIONS : {}),
-    });
+      config.decisionModel,
+    );
 
     const answer = answers.category;
     if (answer.type !== "choice")

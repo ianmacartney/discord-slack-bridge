@@ -2,6 +2,7 @@
 
 import { v } from "convex/values";
 import {
+  AllowedMentionsTypes,
   APIMessage,
   ChannelType,
   Client,
@@ -113,6 +114,7 @@ export const replyFromSlack = internalAction({
     console.log(channelId, userId, reply);
     await sendMessage(discordRest(), channelId, {
       content: `<@${userId}>: ${reply}`,
+      allowed_mentions: { parse: [AllowedMentionsTypes.User] },
     });
   },
 });

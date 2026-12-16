@@ -32,18 +32,15 @@ const MAX_THREAD_NAME = 100;
 const MAX_TITLE = 50;
 const MAX_MESSAGE = 2000;
 const MAX_EMBED_DESCRIPTION = 4096;
-// A summarization model: faster and cheaper than Haiku, and its titles read better in a side-by-side trial.
-const TITLE_MODEL = "scaledown/summarize";
-
 /** A small model writes the post's title. Falls back to the message's first line if the call fails. */
-const titleFor = async (text: string) => {
+const titleFor = async (text: string, model: string) => {
   const firstLine = text.split("\n")[0].trim();
   const fallback =
     firstLine.length > MAX_TITLE
       ? `${firstLine.slice(0, MAX_TITLE)}…`
       : firstLine || "Help request";
   const title = await generateText({
-    model: TITLE_MODEL,
+    model,
     maxTokens: 100,
     system:
       "Write a title for a support forum post made from this Discord message: under 80 characters, " +
@@ -149,7 +146,10 @@ async function openSupportPost(
     if (!original) return null;
     const url = `https://discord.com/channels/${context.guildId}/${context.sourceChannelId}/${context.discordMessageId}`;
 
-    const title = await titleFor(context.text);
+    const { titleModel } = await ctx.runQuery(internal.guildSettings.forGuild, {
+      guildId: context.guildId,
+    });
+    const title = await titleFor(context.text, titleModel);
     // Discord can't start a forum post with a forwarded message, so the post opens with the message quoted (the forum's
     // preview, and what search reads) and the original is forwarded right under it, whole and with its attachments.
     const header = `<@${context.authorDiscordId}> asked in <#${context.sourceChannelId}> · [original message](${url})`;

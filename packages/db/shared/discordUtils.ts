@@ -1,3 +1,4 @@
+import { ConvexError } from "convex/values";
 import { Channel, Message, PartialMessage, ThreadChannel } from "discord.js";
 import {
   DiscordChannel,
@@ -107,3 +108,9 @@ export function serializeAuthor(msg: Message): DiscordUser {
     roles: Array.from(msg.member?.roles.valueOf().keys() ?? []), // [ '1019375583387463710', '1019350475847499849' ],
   };
 }
+
+export const errorText = (e: unknown) => {
+  if (e instanceof ConvexError) return String(e.data);
+  console.error(e);
+  return "Something went wrong. Check the bot logs.";
+};

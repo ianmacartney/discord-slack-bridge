@@ -10,8 +10,8 @@ import {
 } from "./_generated/server";
 import { apiMutation, apiQuery } from "./apiFunctions";
 import { decide, JevQuestion } from "./decisions";
-import { THRESHOLD_DEFAULTS } from "./violations";
 import { TagDecisions } from "./schema";
+import { THRESHOLD_DEFAULTS } from "./violations";
 import {
   defaultWhen,
   isTopicTag,
@@ -50,7 +50,10 @@ export async function chooseTags(
       instructions: `Does the forum tag "${t.name}" apply to this post? It applies when: ${when}`,
     };
   }
-  const { answers } = await decide({ post }, questions);
+  const config = await ctx.runQuery(internal.guildSettings.forGuild, {
+    guildId: guildId ?? undefined,
+  });
+  const { answers } = await decide({ post }, questions, config.decisionModel);
   const min = THRESHOLD_DEFAULTS.tag;
   const decisions: TagChoice[] = candidates.map((t) => {
     const answer = answers[t.id];

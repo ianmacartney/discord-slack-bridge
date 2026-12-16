@@ -1,6 +1,4 @@
-import { Infer, v } from "convex/values";
 import { internal } from "./_generated/api";
-import type { raidState } from "./classify";
 import { Doc, Id } from "./_generated/dataModel";
 import {
   internalAction,
@@ -8,13 +6,12 @@ import {
   internalQuery,
   MutationCtx,
 } from "./_generated/server";
-import { apiMutation } from "./apiFunctions";
-import { ModAlerts, moderationActionKind } from "./schema";
 import {
   CLASSIFIED_VIOLATIONS,
   CROSS_POST_CHANNELS,
   isRaidBait,
   MOD_TIMEOUT_MINUTES,
+  Outcome,
   postFingerprint,
   RAID_WINDOW_MS,
   teamPingMinutes,
@@ -24,13 +21,26 @@ import {
   VIOLATION_TIMEOUT_MINUTES,
   VIOLATION_TITLES,
 } from "./violations";
+import { settingsFor } from "./guildSettings";
+import { Infer, v } from "convex/values";
+import { apiMutation } from "./apiFunctions";
+import { ModAlerts, moderationActionKind } from "./schema";
 import { literals } from "convex-helpers/validators";
+import type { raidState } from "./classify";
 
-const PROPOSED_TIMEOUT_MINUTES = 60;
-const KICK_WINDOW_MS = 24 * 60 * 60 * 1000;
-const KICK_PROPOSAL_COUNT = 5;
-export const BAN_DELETE_DAYS = 7;
-const CHAT_TIMEOUT_MINUTES = VIOLATION_TIMEOUT_MINUTES;
+export const PROPOSED_TIMEOUT_MINUTES = 60;
+
+export const KICK_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+export const KICK_PROPOSAL_COUNT = 5;
+
+export const BAN_DELETE_DAYS = 1;
+
+const RAID_KINDS = new Set(["raid"]);
+
+export const CHAT_TIMEOUT_MINUTES = VIOLATION_TIMEOUT_MINUTES;
+
+export const RAID_BAN_DELETE_DAYS = 7;
 
 export const get = internalQuery({
   args: { actionId: v.id("moderationActions") },
@@ -45,7 +55,7 @@ export const get = internalQuery({
 export const setResult = internalMutation({
   args: {
     actionId: v.id("moderationActions"),
-    status: literals("rejected", "executed", "dry_run", "skipped", "failed"),
+    status: literals("rejected", "executed", "skipped", "failed"),
     note: v.optional(v.string()),
   },
   returns: v.null(),
@@ -64,104 +74,157 @@ export const setProposalMessage = internalMutation({
   },
 });
 
-type NewAction = Omit<
+export type NewAction = Omit<
   Doc<"moderationActions">,
   "_id" | "_creationTime" | "status" | "dryRun"
 >;
 
-async function record(ctx: MutationCtx, action: NewAction) {
+export const record = async (ctx: MutationCtx, action: NewAction) => {
   const actionId = await ctx.db.insert("moderationActions", {
     ...action,
     status: "proposed",
   });
-  if (action.auto) {
-    await ctx.scheduler.runAfter(0, internal.moderation_node.execute, {
-      actionId,
-    });
-  } else {
-    await ctx.scheduler.runAfter(0, internal.moderation_node.postProposal, {
-      actionId,
-    });
-  }
+  await ctx.scheduler.runAfter(
+    0,
+    action.auto
+      ? internal.moderation_node.execute
+      : internal.moderation_node.postProposal,
+    { actionId },
+  );
   return actionId;
-}
+};
 
-async function countRecent(
+export const countRecent = async (
   ctx: MutationCtx,
   targetDiscordUserId: string,
   action: NewAction["action"],
   windowMs: number,
-) {
-  const since = Date.now() - windowMs;
+) => {
   const recent = await ctx.db
     .query("moderationActions")
     .withIndex("by_targetDiscordUserId_and_action", (q) =>
       q
         .eq("targetDiscordUserId", targetDiscordUserId)
         .eq("action", action)
-        .gt("_creationTime", since),
+        .gt("_creationTime", Date.now() - windowMs),
     )
     .take(KICK_PROPOSAL_COUNT + 1);
   return recent.length;
-}
+};
 
-async function allSettings(ctx: MutationCtx) {
-  return await ctx.db.query("guildSettings").take(50);
-}
+const holdsBack = (a: Doc<"moderationActions">) =>
+  a.status === "executed" ||
+  a.status === "approved" ||
+  a.status === "skipped" ||
+  a.status === "failed" ||
+  (a.status === "proposed" && a.auto);
 
-async function handleViolation(
+const hasRecentAction = async (
   ctx: MutationCtx,
-  messageId: Doc<"messages">["_id"],
+  targetDiscordUserId: string,
+  actions: NewAction["action"][],
+) => {
+  for (const action of actions) {
+    const recent = await ctx.db
+      .query("moderationActions")
+      .withIndex("by_targetDiscordUserId_and_action", (q) =>
+        q
+          .eq("targetDiscordUserId", targetDiscordUserId)
+          .eq("action", action)
+          .gt("_creationTime", Date.now() - RAID_WINDOW_MS),
+      )
+      .take(10);
+    if (recent.some(holdsBack)) return true;
+  }
+  return false;
+};
+
+const hasCard = async (
+  ctx: MutationCtx,
+  targetDiscordUserId: string,
+  discordMessageId: string,
+) =>
+  (
+    await ctx.db
+      .query("modAlerts")
+      .withIndex("by_targetDiscordUserId", (q) =>
+        q.eq("targetDiscordUserId", targetDiscordUserId),
+      )
+      .order("desc")
+      .take(20)
+  ).some((a) => a.discordMessageId === discordMessageId);
+
+export const handleViolation = async (
+  ctx: MutationCtx,
+  messageId: Id<"messages">,
   kind: string,
   confidence: number | undefined,
   reason: string,
-  punishment: "timeout" | "ban" = "timeout",
-) {
-  const message = await ctx.db.get("messages", messageId);
-  if (!message) return;
-  const [author, channel, thread] = await Promise.all([
-    ctx.db.get("users", message.authorId),
-    ctx.db.get("channels", message.channelId),
-    message.threadId ? ctx.db.get("threads", message.threadId) : null,
-  ]);
-  if (!author || !channel || author.bot) return;
-  const channelId = thread?.id ?? channel.id;
+  outcome: Outcome,
+) => {
+  const found = await loadMessage(ctx, messageId);
+  if (!found) return;
+  const { message, author, channel, thread, channelId } = found;
+  const settings = await settingsFor(ctx.db, message.guildId);
   if (
-    punishment !== "timeout" &&
-    kind !== "raid" &&
-    (await allSettings(ctx)).some((s) =>
-      s.vipChannelIds?.some((id) => id === channel.id || id === thread?.id),
+    outcome === "ban" &&
+    !RAID_KINDS.has(kind) &&
+    settings?.vipChannelIds?.some(
+      (id) => id === channel.id || id === thread?.id,
     )
   ) {
     reason += "; not banned automatically in a VIP channel";
-    punishment = "timeout";
+    outcome = "timeout";
   }
   const memberForAMonth =
     !!author.joinedTimestamp &&
     Date.now() - author.joinedTimestamp > 30 * 86_400_000;
   if (
     ["raid", "blocked_link"].includes(kind) &&
-    punishment === "ban" &&
+    outcome === "ban" &&
     memberForAMonth
   ) {
     reason += "; member for 30+ days, a mod decides";
-    punishment = "timeout";
+    outcome = "timeout";
   }
-  const harsherOrEqual: NewAction["action"][] =
-    punishment === "timeout" ? ["ban", "kick", "timeout"] : ["ban", "kick"];
-  for (const action of harsherOrEqual) {
-    if (await countRecent(ctx, author.id, action, RAID_WINDOW_MS)) return;
-  }
-  if (punishment === "ban") {
-    await record(ctx, {
-      auto: true,
-      category: kind,
-      confidence,
-      targetDiscordUserId: author.id,
+  if (outcome === "reminder") {
+    await ctx.scheduler.runAfter(0, internal.moderation_node.remind, {
       channelId,
-      discordMessageId: message.id,
+      guildId: message.guildId,
+      targetDiscordUserId: author.id,
+      kind,
+    });
+    return;
+  }
+  if (outcome !== "ban" && (await hasCard(ctx, author.id, message.id))) return;
+  if (await hasRecentAction(ctx, author.id, ["ban", "kick"])) return;
+  const timedOut =
+    outcome !== "ban" && (await hasRecentAction(ctx, author.id, ["timeout"]));
+
+  const base = {
+    auto: true,
+    category: kind,
+    confidence,
+    targetDiscordUserId: author.id,
+    channelId,
+    discordMessageId: message.id,
+    guildId: message.guildId,
+  };
+  if (timedOut) {
+    await record(ctx, {
+      ...base,
+      action: "delete",
+      reason: `${reason}; already timed out`,
+    });
+    return;
+  }
+  if (outcome === "ban") {
+    await record(ctx, {
+      ...base,
       action: "ban",
-      deleteMessageDays: BAN_DELETE_DAYS,
+      deleteMessageDays: RAID_KINDS.has(kind)
+        ? RAID_BAN_DELETE_DAYS
+        : BAN_DELETE_DAYS,
       reason,
     });
     return;
@@ -170,6 +233,7 @@ async function handleViolation(
   const alertId = await ctx.db.insert("modAlerts", {
     kind,
     targetDiscordUserId: author.id,
+    guildId: message.guildId,
     channelId,
     discordMessageId: message.id,
     content: message.cleanContent.slice(0, 1000),
@@ -177,63 +241,26 @@ async function handleViolation(
     reason,
     status: "open",
   });
-  const base = {
-    auto: true,
-    category: kind,
-    confidence,
-    targetDiscordUserId: author.id,
-    channelId,
-    discordMessageId: message.id,
-    alertId,
-  };
-  await record(ctx, { ...base, action: "delete", reason });
-  const timeoutId = await record(ctx, {
-    ...base,
-    action: "timeout",
-    durationMinutes: VIOLATION_TIMEOUT_MINUTES,
-    reason,
-  });
-  await ctx.db.patch("modAlerts", alertId, { timeoutActionId: timeoutId });
-}
-
-async function remind(
-  ctx: MutationCtx,
-  messageId: Doc<"messages">["_id"],
-  kind: "convex_self_promo",
-  confidence: number,
-) {
-  const message = await ctx.db.get("messages", messageId);
-  if (!message) return;
-  const [author, channel, thread] = await Promise.all([
-    ctx.db.get("users", message.authorId),
-    ctx.db.get("channels", message.channelId),
-    message.threadId ? ctx.db.get("threads", message.threadId) : null,
-  ]);
-  if (!author || !channel || author.bot) return;
-  const base = {
-    auto: true,
-    category: kind,
-    confidence,
-    targetDiscordUserId: author.id,
-    channelId: thread?.id ?? channel.id,
-    discordMessageId: message.id,
-  };
-  const promo = (await allSettings(ctx)).find(
-    (s) => s.selfPromoChannelId,
-  )?.selfPromoChannelId;
-  if (!promo || promo === channel.id || promo === thread?.id) return;
-  await record(ctx, {
-    ...base,
-    action: "delete",
-    reason: `Convex self-promotion outside the self-promo channel (Jev, ${Math.round(confidence * 100)}%)`,
-  });
-}
+  await record(ctx, { ...base, alertId, action: "delete", reason });
+  if (outcome === "timeout") {
+    const timeoutId = await record(ctx, {
+      ...base,
+      alertId,
+      action: "timeout",
+      durationMinutes: VIOLATION_TIMEOUT_MINUTES,
+      reason,
+    });
+    await ctx.db.patch("modAlerts", alertId, { timeoutActionId: timeoutId });
+  }
+};
 
 const RAID_HISTORY = 5;
+
 const RAID_POSTS = 10;
+
 const RAID_TEXT_CHARS = 500;
 
-const placeOf = async (ctx: MutationCtx, m: Doc<"messages">) => {
+export const placeOf = async (ctx: MutationCtx, m: Doc<"messages">) => {
   const [channel, thread] = await Promise.all([
     ctx.db.get("channels", m.channelId),
     m.threadId ? ctx.db.get("threads", m.threadId) : null,
@@ -241,6 +268,27 @@ const placeOf = async (ctx: MutationCtx, m: Doc<"messages">) => {
   return {
     id: thread?.id ?? channel?.id ?? "",
     name: thread?.name ?? channel?.name ?? "unknown",
+  };
+};
+
+export const loadMessage = async (
+  ctx: MutationCtx,
+  messageId: Id<"messages">,
+) => {
+  const message = await ctx.db.get("messages", messageId);
+  if (!message) return null;
+  const [author, channel, thread] = await Promise.all([
+    ctx.db.get("users", message.authorId),
+    ctx.db.get("channels", message.channelId),
+    message.threadId ? ctx.db.get("threads", message.threadId) : null,
+  ]);
+  if (!author || !channel || author.bot) return null;
+  return {
+    message,
+    author,
+    channel,
+    thread,
+    channelId: thread?.id ?? channel.id,
   };
 };
 
@@ -253,7 +301,7 @@ const VIOLATION_KINDS = new Set<string>([
   "dm_solicitation",
 ]);
 
-const hasRecentViolation = async (
+export const hasRecentViolation = async (
   ctx: MutationCtx,
   targetDiscordUserId: string,
 ) => {
@@ -480,6 +528,8 @@ export const applyPolicy = internalMutation({
       teamPing,
     },
   ) => {
+    const message = await ctx.db.get("messages", messageId);
+    if (!message) return null;
     const min = THRESHOLD_DEFAULTS;
     // Jev often splits a scam between spam and fraud; together they count as spam.
     if (scamScore >= min.spam) {
@@ -490,19 +540,16 @@ export const applyPolicy = internalMutation({
       (CLASSIFIED_VIOLATIONS as readonly string[]).includes(category) &&
       confidence >= min[category as ThresholdName]
     ) {
-      const message = await ctx.db.get("messages", messageId);
-      const raid =
-        message &&
-        (
-          await ctx.db
-            .query("raids")
-            .withIndex("by_authorId", (q) =>
-              q
-                .eq("authorId", message.authorId)
-                .gt("_creationTime", Date.now() - RAID_WINDOW_MS),
-            )
-            .take(5)
-        ).find((r) => r.decision !== "ignored");
+      const raid = (
+        await ctx.db
+          .query("raids")
+          .withIndex("by_authorId", (q) =>
+            q
+              .eq("authorId", message.authorId)
+              .gt("_creationTime", Date.now() - RAID_WINDOW_MS),
+          )
+          .take(5)
+      ).find((r) => r.decision !== "ignored");
       if (raid) {
         if (raid.decision !== "banned") {
           await ctx.db.patch("raids", raid._id, { decision: "banned" });
@@ -518,27 +565,25 @@ export const applyPolicy = internalMutation({
         return null;
       }
       const scam = category === "spam" || category === "fraud_or_illegal";
-      const fingerprint =
-        scam && message
-          ? postFingerprint(message.content, message.attachments)
-          : null;
-      const copies =
-        message && fingerprint
-          ? (
-              await ctx.db
-                .query("messages")
-                .withIndex("by_authorId", (q) =>
-                  q
-                    .eq("authorId", message.authorId)
-                    .gt("_creationTime", Date.now() - RAID_WINDOW_MS),
-                )
-                .order("desc")
-                .take(25)
-            ).filter(
-              (m) => postFingerprint(m.content, m.attachments) === fingerprint,
-            )
-          : [];
-      if (message && fingerprint && copies.length >= 2) {
+      const fingerprint = scam
+        ? postFingerprint(message.content, message.attachments)
+        : null;
+      const copies = fingerprint
+        ? (
+            await ctx.db
+              .query("messages")
+              .withIndex("by_authorId", (q) =>
+                q
+                  .eq("authorId", message.authorId)
+                  .gt("_creationTime", Date.now() - RAID_WINDOW_MS),
+              )
+              .order("desc")
+              .take(25)
+          ).filter(
+            (m) => postFingerprint(m.content, m.attachments) === fingerprint,
+          )
+        : [];
+      if (fingerprint && copies.length >= 2) {
         const places = await Promise.all(copies.map((m) => placeOf(ctx, m)));
         const spreadSeconds = Math.round(
           (copies[0]._creationTime - copies[copies.length - 1]._creationTime) /
@@ -579,7 +624,7 @@ export const applyPolicy = internalMutation({
           (category === "spam"
             ? "; spam is an immediate ban"
             : ban
-              ? `; Jev is ${Math.round(banScore * 100)}% sure this account is only here for that`
+              ? `; Jev is ${pct(banScore)} sure this account is only here for that`
               : ""),
         ban ? "ban" : "timeout",
       );
@@ -591,7 +636,7 @@ export const applyPolicy = internalMutation({
         messageId,
         "dm_solicitation",
         dmScore,
-        `Sent people to support outside the Convex dashboard or community-support (Jev, ${Math.round(dmScore * 100)}%)`,
+        `Sent people to support outside the Convex dashboard or community-support (Jev, ${pct(dmScore)})`,
         "ban",
       );
       return null;
@@ -600,88 +645,52 @@ export const applyPolicy = internalMutation({
       category === "convex_self_promo" &&
       confidence >= min.convex_self_promo
     ) {
-      await remind(ctx, messageId, "convex_self_promo", confidence);
+      await selfPromo(ctx, messageId, confidence);
       return null;
     }
     const pingTimedOut =
       !!teamPing && teamPingTimesOut(teamPing, min.team_ping);
     if (pingTimedOut) await timeoutTeamPing(ctx, messageId, teamPing!);
-    if (!(category === "harassment" && confidence >= min.harassment))
-      return null;
-
-    const message = await ctx.db.get("messages", messageId);
-    if (!message) return null;
-    const [author, channel, thread] = await Promise.all([
-      ctx.db.get("users", message.authorId),
-      ctx.db.get("channels", message.channelId),
-      message.threadId ? ctx.db.get("threads", message.threadId) : null,
-    ]);
-    if (!author || !channel) return null;
-
-    const base = {
-      auto: true,
-      category,
-      confidence,
-      targetDiscordUserId: author.id,
-      channelId: thread?.id ?? channel.id,
-      discordMessageId: message.id,
-    };
-    const reason = `Classified as ${category} (confidence ${confidence.toFixed(2)})`;
-
-    const flaggedToday = await countRecent(
-      ctx,
-      author.id,
-      "delete",
-      KICK_WINDOW_MS,
-    );
-    await record(ctx, { ...base, action: "delete", reason });
-    if (!pingTimedOut) {
-      await record(ctx, {
-        ...base,
-        auto: false,
-        action: "timeout",
-        durationMinutes: PROPOSED_TIMEOUT_MINUTES,
-        reason,
-      });
-    }
-    if (flaggedToday + 1 >= KICK_PROPOSAL_COUNT) {
-      await record(ctx, {
-        ...base,
-        auto: false,
-        action: "kick",
-        reason: `${reason}; repeated offences in 24 hours`,
-      });
+    if (category === "harassment" && confidence >= min.harassment) {
+      await harassment(ctx, messageId, confidence, pingTimedOut);
     }
     return null;
   },
 });
 
 export const alertMassMention = internalMutation({
-  args: { messageId: v.id("messages") },
+  args: { messageId: v.id("messages"), pinged: v.boolean() },
   returns: v.null(),
-  handler: async (ctx, { messageId }) => {
+  handler: async (ctx, { messageId, pinged }) => {
     await handleViolation(
       ctx,
       messageId,
       "mass_mention",
       undefined,
-      "Used @everyone or @here",
+      pinged ? "Pinged @everyone or @here" : "Typed @everyone or @here",
+      pinged ? "timeout" : "reminder",
     );
     return null;
   },
 });
 
-export const banForInvite = internalMutation({
-  args: { messageId: v.id("messages"), code: v.string() },
+export const inviteViolation = internalMutation({
+  args: {
+    messageId: v.id("messages"),
+    code: v.string(),
+    confirmed: v.boolean(),
+  },
   returns: v.null(),
-  handler: async (ctx, { messageId, code }) => {
+  handler: async (ctx, { messageId, code, confirmed }) => {
     await handleViolation(
       ctx,
       messageId,
       "discord_invite",
       undefined,
-      `Posted an invite to another Discord server (discord.gg/${code})`,
-      "ban",
+      confirmed
+        ? `Posted an invite to another Discord server (discord.gg/${code})`
+        : `Posted an invite Discord couldn't look up (discord.gg/${code})`,
+      confirmed ? "ban" : "delete",
     );
     return null;
   },
@@ -703,32 +712,72 @@ export const banForBlockedLink = internalMutation({
   },
 });
 
-async function timeoutTeamPing(
+const timeoutTeamPing = async (
   ctx: MutationCtx,
-  messageId: Doc<"messages">["_id"],
+  messageId: Id<"messages">,
   scores: { aggressive: number; rude: number; timeout: number },
-) {
-  const message = await ctx.db.get("messages", messageId);
-  if (!message) return;
-  const [author, channel, thread] = await Promise.all([
-    ctx.db.get("users", message.authorId),
-    ctx.db.get("channels", message.channelId),
-    message.threadId ? ctx.db.get("threads", message.threadId) : null,
-  ]);
-  if (!author || !channel || author.bot) return;
-  const pct = (n: number) => `${Math.round(n * 100)}%`;
+) => {
+  const found = await loadMessage(ctx, messageId);
+  if (!found) return;
+  const { message, author, channelId } = found;
   await record(ctx, {
     auto: true,
     action: "timeout",
     category: "team_ping",
     confidence: scores.timeout,
     targetDiscordUserId: author.id,
-    channelId: thread?.id ?? channel.id,
+    channelId,
     discordMessageId: message.id,
+    guildId: message.guildId,
     durationMinutes: teamPingMinutes(scores.aggressive, scores.rude),
     reason: `Pinged the Convex team without a good reason (Jev: timeout ${pct(scores.timeout)}, aggressive ${pct(scores.aggressive)}, rude ${pct(scores.rude)})`,
   });
-}
+};
+
+const harassment = async (
+  ctx: MutationCtx,
+  messageId: Id<"messages">,
+  confidence: number,
+  skipTimeout: boolean,
+) => {
+  const found = await loadMessage(ctx, messageId);
+  if (!found) return;
+  const { message, author, channelId } = found;
+  const reason = `Classified as harassment (confidence ${confidence.toFixed(2)})`;
+  const base = {
+    auto: true,
+    category: "harassment",
+    confidence,
+    targetDiscordUserId: author.id,
+    channelId,
+    discordMessageId: message.id,
+    guildId: message.guildId,
+  };
+  const flaggedToday = await countRecent(
+    ctx,
+    author.id,
+    "delete",
+    KICK_WINDOW_MS,
+  );
+  await record(ctx, { ...base, action: "delete", reason });
+  if (!skipTimeout) {
+    await record(ctx, {
+      ...base,
+      auto: false,
+      action: "timeout",
+      durationMinutes: PROPOSED_TIMEOUT_MINUTES,
+      reason,
+    });
+  }
+  if (flaggedToday + 1 >= KICK_PROPOSAL_COUNT) {
+    await record(ctx, {
+      ...base,
+      auto: false,
+      action: "kick",
+      reason: `${reason}; repeated offences in 24 hours`,
+    });
+  }
+};
 
 export const propose = internalMutation({
   args: {
@@ -786,14 +835,14 @@ export const setAlertNote = internalMutation({
   },
 });
 
-async function approveAndRun(
+const approveAndRun = async (
   ctx: MutationCtx,
   alert: Doc<"modAlerts">,
   decidedBy: string,
   action: NewAction["action"],
   reason: string,
-  durationMinutes?: number,
-) {
+  extra: Partial<NewAction> = {},
+) => {
   const actionId = await ctx.db.insert("moderationActions", {
     action,
     auto: false,
@@ -801,17 +850,18 @@ async function approveAndRun(
     reason,
     category: alert.kind,
     targetDiscordUserId: alert.targetDiscordUserId,
-    channelId: alert.channelId,
+    channelId: alert.channelId ?? "",
+    guildId: alert.guildId,
     discordMessageId: alert.discordMessageId,
-    durationMinutes,
     deleteMessageDays: action === "ban" ? BAN_DELETE_DAYS : undefined,
     decidedBy,
     alertId: alert._id,
+    ...extra,
   });
   await ctx.scheduler.runAfter(0, internal.moderation_node.execute, {
     actionId,
   });
-}
+};
 
 export const decideAlert = apiMutation({
   args: {
@@ -827,6 +877,13 @@ export const decideAlert = apiMutation({
     }
     const title = VIOLATION_TITLES[alert.kind] ?? alert.kind;
     const reason = `Chosen by a moderator on a "${title}" card`;
+    const removeMessage =
+      alert.review &&
+      alert.discordMessageId &&
+      ["timeout", "warn"].includes(choice);
+    if (removeMessage) {
+      await approveAndRun(ctx, alert, decidedBy, "delete", reason);
+    }
     if (choice === "dismiss") {
       const timeout = alert.timeoutActionId
         ? await ctx.db.get("moderationActions", alert.timeoutActionId)
@@ -841,14 +898,9 @@ export const decideAlert = apiMutation({
         );
       }
     } else if (choice === "timeout") {
-      await approveAndRun(
-        ctx,
-        alert,
-        decidedBy,
-        "timeout",
-        reason,
-        MOD_TIMEOUT_MINUTES,
-      );
+      await approveAndRun(ctx, alert, decidedBy, "timeout", reason, {
+        durationMinutes: MOD_TIMEOUT_MINUTES,
+      });
     } else {
       await approveAndRun(ctx, alert, decidedBy, choice, reason);
     }
@@ -939,4 +991,134 @@ export const setReason = internalMutation({
     await db.patch("moderationActions", actionId, { reason });
     return null;
   },
+});
+
+export const undo = apiMutation({
+  args: { actionId: v.id("moderationActions"), decidedBy: v.string() },
+  returns: v.object({ ok: v.boolean(), status: v.optional(v.string()) }),
+  handler: async (ctx, { actionId, decidedBy }) => {
+    const original = await ctx.db.get("moderationActions", actionId);
+    if (
+      !original ||
+      !original.auto ||
+      original.status !== "executed" ||
+      (original.action !== "ban" && original.action !== "timeout")
+    ) {
+      return { ok: false, status: original?.status };
+    }
+    const action = original.action === "ban" ? "unban" : "untimeout";
+    const later = await ctx.db
+      .query("moderationActions")
+      .withIndex("by_targetDiscordUserId_and_action", (q) =>
+        q
+          .eq("targetDiscordUserId", original.targetDiscordUserId)
+          .eq("action", action)
+          .gt("_creationTime", original._creationTime),
+      )
+      .take(20);
+    const undone = later.some(
+      (a) =>
+        a.undoes === actionId &&
+        a.status !== "failed" &&
+        a.status !== "skipped",
+    );
+    if (undone) {
+      return { ok: false, status: "already undone" };
+    }
+    const undoId = await ctx.db.insert("moderationActions", {
+      action,
+      auto: false,
+      status: "approved",
+      reason: `Undone by a moderator. Was: ${original.reason}`.slice(0, 1000),
+      category: original.category,
+      targetDiscordUserId: original.targetDiscordUserId,
+      channelId: original.channelId,
+      guildId: original.guildId,
+      decidedBy,
+      undoes: actionId,
+    });
+    await ctx.scheduler.runAfter(0, internal.moderation_node.execute, {
+      actionId: undoId,
+    });
+    return { ok: true, status: action };
+  },
+});
+
+const pct = (n: number) => `${Math.round(n * 100)}%`;
+
+const selfPromo = async (
+  ctx: MutationCtx,
+  messageId: Id<"messages">,
+  confidence: number,
+) => {
+  const found = await loadMessage(ctx, messageId);
+  if (!found) return;
+  const { message, author, channel, thread, channelId } = found;
+  const settings = await settingsFor(ctx.db, message.guildId);
+  const promo = settings?.selfPromoChannelId;
+  if (!promo || promo === channel.id || promo === thread?.id) return;
+  await record(ctx, {
+    auto: true,
+    action: "delete",
+    category: "convex_self_promo",
+    confidence,
+    targetDiscordUserId: author.id,
+    channelId,
+    discordMessageId: message.id,
+    guildId: message.guildId,
+    reason: `Convex self-promotion outside the self-promo channel (Jev, ${pct(confidence)})`,
+  });
+};
+
+const SAMPLE = 2000;
+
+export const weekFor = internalQuery({
+  args: { guildId: v.string(), since: v.number() },
+  returns: v.object({
+    actions: v.record(v.string(), v.number()),
+    byCategory: v.record(v.string(), v.number()),
+    undone: v.number(),
+    cards: v.number(),
+    stillOpen: v.number(),
+    decidedBy: v.record(v.string(), v.number()),
+  }),
+  handler: async ({ db }, { guildId, since }) => {
+    const [actions, alerts] = await Promise.all([
+      db
+        .query("moderationActions")
+        .withIndex("by_creation_time", (q) => q.gt("_creationTime", since))
+        .take(SAMPLE),
+      db
+        .query("modAlerts")
+        .withIndex("by_creation_time", (q) => q.gt("_creationTime", since))
+        .take(SAMPLE),
+    ]);
+    const mine = <T extends { guildId?: string }>(rows: T[]) =>
+      rows.filter((r) => !r.guildId || r.guildId === guildId);
+    const count = (keys: string[]) =>
+      keys.reduce<Record<string, number>>(
+        (acc, k) => ({ ...acc, [k]: (acc[k] ?? 0) + 1 }),
+        {},
+      );
+    const done = mine(actions).filter((a) => a.status === "executed");
+    return {
+      actions: count(done.map((a) => a.action)),
+      byCategory: count(
+        done.filter((a) => a.auto).map((a) => a.category ?? "other"),
+      ),
+      undone: done.filter((a) => a.undoes).length,
+      cards: mine(alerts).length,
+      stillOpen: mine(alerts).filter((a) => a.status === "open").length,
+      decidedBy: count(
+        mine(alerts).flatMap((a) => (a.handledBy ? [a.handledBy] : [])),
+      ),
+    };
+  },
+});
+
+export const guilds = internalQuery({
+  args: {},
+  returns: v.array(v.string()),
+  handler: async ({ db }) =>
+    (await db.query("guildSettings").take(50)).map((s) => s.guildId),
 });

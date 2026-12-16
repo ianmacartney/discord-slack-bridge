@@ -1,28 +1,28 @@
 import { WithoutSystemFields } from "convex/server";
-import { v } from "convex/values";
-import { internal } from "./_generated/api";
 import { Doc, Id } from "./_generated/dataModel";
 import {
   DatabaseReader,
   DatabaseWriter,
+  env,
   internalMutation,
   internalQuery,
   mutation,
   MutationCtx,
-  env,
 } from "./_generated/server";
-import { apiMutation } from "./apiFunctions";
-import { limitPerPerson } from "./limits";
-import { checkRaid } from "./moderation";
-import { blockedLink, inviteCodes } from "./violations";
 import {
   DiscordChannel,
   DiscordMessage,
   DiscordThread,
   DiscordUser,
 } from "./schema";
+import { v } from "convex/values";
+import { internal } from "./_generated/api";
+import { apiMutation } from "./apiFunctions";
+import { limitPerPerson } from "./limits";
+import { checkRaid } from "./moderation";
+import { blockedLink, inviteCodes } from "./violations";
 
-function tagSignature(tags: DiscordChannel["availableTags"]) {
+export function tagSignature(tags: DiscordChannel["availableTags"]) {
   return (tags ?? [])
     .map(
       (t) =>
@@ -32,8 +32,13 @@ function tagSignature(tags: DiscordChannel["availableTags"]) {
     .join("|");
 }
 
-type DiscordRelatedTables = "users" | "channels" | "threads" | "messages";
-const getOrCreate = async <TableName extends DiscordRelatedTables>(
+export type DiscordRelatedTables =
+  | "users"
+  | "channels"
+  | "threads"
+  | "messages";
+
+export const getOrCreate = async <TableName extends DiscordRelatedTables>(
   db: DatabaseWriter,
   table: TableName,
   doc: WithoutSystemFields<Doc<TableName>>,
@@ -49,7 +54,44 @@ const getOrCreate = async <TableName extends DiscordRelatedTables>(
   return await db.insert(table, doc);
 };
 
-const touchThread = async (
+const ACCOUNT_FIELDS = [
+  "avatarURL",
+  "tag",
+  "username",
+] as const satisfies (keyof DiscordUser)[];
+
+const MEMBER_FIELDS = [
+  "displayAvatarURL",
+  "displayName",
+  "joinedTimestamp",
+  "nickname",
+  "pending",
+  "roles",
+] as const satisfies (keyof DiscordUser)[];
+
+const same = (a: unknown, b: unknown) =>
+  JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+export const syncUser = async (db: DatabaseWriter, author: DiscordUser) => {
+  const existing = await db
+    .query("users")
+    .withIndex("id", (q) => q.eq("id", author.id))
+    .unique();
+  if (!existing) return await db.insert("users", author);
+  const patch: Partial<Doc<"users">> = {};
+  const fields = author.memberId
+    ? [...ACCOUNT_FIELDS, ...MEMBER_FIELDS]
+    : ACCOUNT_FIELDS;
+  for (const field of fields) {
+    if (author[field] !== undefined && !same(existing[field], author[field])) {
+      Object.assign(patch, { [field]: author[field] });
+    }
+  }
+  if (Object.keys(patch).length) await db.patch("users", existing._id, patch);
+  return existing._id;
+};
+
+export const touchThread = async (
   { db }: { db: DatabaseWriter },
   { threadId }: { threadId: Id<"threads"> },
 ) => {
@@ -137,6 +179,9 @@ export const receiveMessage = apiMutation({
     pingedTeam: v.optional(v.boolean()),
     privateChannel: v.optional(v.boolean()),
     fromModerator: v.optional(v.boolean()),
+    guildId: v.optional(v.string()),
+    pingedEveryone: v.optional(v.boolean()),
+    fromTeam: v.optional(v.boolean()),
   },
   handler: async (
     ctx,
@@ -148,12 +193,15 @@ export const receiveMessage = apiMutation({
       pingedTeam,
       privateChannel,
       fromModerator,
+      guildId,
+      pingedEveryone,
+      fromTeam,
     },
   ) => {
     if (!message.content && !message.attachments?.length) {
       return;
     }
-    const authorId = await getOrCreate(ctx.db, "users", author);
+    const authorId = await syncUser(ctx.db, author);
     const channelId = await getOrCreate(ctx.db, "channels", channel);
     let dbChannel = (await ctx.db.get("channels", channelId))!;
     if (
@@ -171,18 +219,25 @@ export const receiveMessage = apiMutation({
       await touchThread(ctx, { threadId });
       dbThread = (await ctx.db.get("threads", threadId))!;
     }
-    const messageId = await getOrCreate(ctx.db, "messages", {
+    const existing = await ctx.db
+      .query("messages")
+      .withIndex("id", (q) => q.eq("id", message.id))
+      .unique();
+    if (existing) return;
+    const messageId = await ctx.db.insert("messages", {
       ...message,
       authorId,
       channelId,
       threadId,
       privateChannel,
       fromModerator,
+      fromTeam,
+      guildId,
     });
 
     const fromPerson =
       !author.bot && (message.type === 0 || message.type === 19);
-    const checkable = fromPerson && !fromModerator;
+    const checkable = fromPerson && !fromModerator && !fromTeam;
     const partOfRaid =
       checkable &&
       (await checkRaid(
@@ -198,6 +253,7 @@ export const receiveMessage = apiMutation({
     if (checkable && /(^|\W)@(everyone|here)\b/.test(message.content)) {
       await ctx.scheduler.runAfter(0, internal.moderation.alertMassMention, {
         messageId,
+        pinged: !!pingedEveryone,
       });
     }
 
@@ -256,12 +312,6 @@ export const receiveMessage = apiMutation({
   },
 });
 
-function makeLinkUrl(dbThread: Doc<"threads"> | undefined) {
-  return dbThread
-    ? `https://discord.com/channels/1019350475847499849/${dbThread.id}`
-    : undefined;
-}
-
 // eslint-disable-next-line @convex-dev/require-args-validator
 export const updateMessage = mutation({
   handler: async (
@@ -309,7 +359,7 @@ export const updateMessage = mutation({
   },
 });
 
-const slackAuthor = async (db: DatabaseReader, author: DiscordUser) => {
+export const slackAuthor = async (db: DatabaseReader, author: DiscordUser) => {
   const registration = await db
     .query("registrations")
     .withIndex("discordUserId", (q) => q.eq("discordUserId", author.id))
@@ -321,6 +371,11 @@ const slackAuthor = async (db: DatabaseReader, author: DiscordUser) => {
     associatedAccountId: registration?.associatedAccountId ?? null,
   };
 };
+
+const linkUrl = (thread: Doc<"threads">) =>
+  thread.guildId
+    ? `https://discord.com/channels/${thread.guildId}/${thread.id}`
+    : undefined;
 
 export const deleteMessage = apiMutation({
   args: { id: v.string() },
@@ -346,7 +401,10 @@ export const deleteMessage = apiMutation({
   },
 });
 
-function threadSlackParams(channel: Doc<"channels">, thread: Doc<"threads">) {
+export function threadSlackParams(
+  channel: Doc<"channels">,
+  thread: Doc<"threads">,
+) {
   if (!channel.slackChannelId) {
     throw new Error("Channel not found:" + channel._id);
   }
@@ -355,7 +413,7 @@ function threadSlackParams(channel: Doc<"channels">, thread: Doc<"threads">) {
     channelName: channel.name,
     threadTs: thread.slackThreadTs!,
     title: thread.name + (thread.archived ? " (archived)" : ""),
-    linkUrl: makeLinkUrl(thread),
+    linkUrl: linkUrl(thread),
     emojis:
       (thread.appliedTags
         ?.map(

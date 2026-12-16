@@ -1,15 +1,35 @@
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
+import { sameSignature, slackSignature } from "./slackSignature";
 import {
+  env,
   httpAction,
   internalMutation,
   internalQuery,
 } from "./_generated/server";
 
+const MAX_AGE_SECONDS = 5 * 60;
+
+const verifiedBody = async (request: Request) => {
+  const body = await request.text();
+  const secret = env.SLACK_SIGNING_SECRET;
+  if (!secret) {
+    console.warn("SLACK_SIGNING_SECRET isn't set, so Slack requests aren't verified");
+    return body;
+  }
+  const timestamp = request.headers.get("x-slack-request-timestamp") ?? "";
+  const signature = request.headers.get("x-slack-signature") ?? "";
+  if (Math.abs(Date.now() / 1000 - Number(timestamp)) > MAX_AGE_SECONDS) return null;
+  const expected = await slackSignature(secret, timestamp, body);
+  return sameSignature(expected, signature) ? body : null;
+};
+
 // TODO: validate it came from slack
 export const interactivityHandler = httpAction(
   async ({ runMutation, runAction, runQuery }, request) => {
-    const bodyParams = new URLSearchParams(await request.text());
+    const verified = await verifiedBody(request);
+    if (verified === null) return new Response("invalid signature", { status: 401 });
+    const bodyParams = new URLSearchParams(verified);
     const payload = bodyParams.get("payload");
     if (!payload) {
       return new Response("ok");
@@ -185,7 +205,9 @@ export const getUserBySlackId = internalQuery({
 
 // TODO: validate it came from slack
 export const slashHandler = httpAction(async (_ctx, request) => {
-  console.log(request);
+  if ((await verifiedBody(request)) === null) {
+    return new Response("invalid signature", { status: 401 });
+  }
   return new Response();
 });
 

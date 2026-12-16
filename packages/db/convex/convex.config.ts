@@ -16,7 +16,10 @@ const app = defineApp({
     AUTO_REPLY_CHANNEL_ID: v.optional(v.string()),
     MOD_CHANNEL_ID: v.optional(v.string()),
     MODERATION_EXEMPT_USER_IDS: v.optional(v.string()),
+    MODERATOR_ROLE_IDS: v.optional(v.string()),
+    TEAM_ROLE_IDS: v.optional(v.string()),
     MODERATION_ALLOW_BOT_TARGETS: v.optional(v.string()),
+    SLACK_SIGNING_SECRET: v.optional(v.string()),
   },
 });
 

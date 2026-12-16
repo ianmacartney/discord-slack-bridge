@@ -18,28 +18,23 @@ export const modChannelCommand = new SlashCommandBuilder()
     "Choose the private channel for moderator notes and proposals (admins only)",
   )
   .setDefaultMemberPermissions(P.Administrator)
-  .addSubcommand((s) =>
-    s
-      .setName("set")
-      .setDescription("Set the mod channel")
-      .addChannelOption((o) =>
-        o
-          .setName("channel")
-          .setDescription("A private text channel")
-          .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
-          .setRequired(true),
-      ),
+  .addStringOption((o) =>
+    o
+      .setName("action")
+      .setDescription("What to do")
+      .addChoices(
+        { name: "set the mod channel", value: "set" },
+        { name: "stop posting to a mod channel", value: "clear" },
+        { name: "show the current mod channel", value: "status" },
+      )
+      .setRequired(true),
   )
-  .addSubcommand((s) =>
-    s.setName("clear").setDescription("Stop posting to a mod channel"),
-  )
-  .addSubcommand((s) =>
-    s.setName("status").setDescription("Show the current mod channel"),
+  .addChannelOption((o) =>
+    o
+      .setName("channel")
+      .setDescription("For set: a private text channel")
+      .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement),
   );
-
-export async function registerModChannelCommand(guild: Guild) {
-  await guild.commands.create(modChannelCommand.toJSON());
-}
 
 /** Problems that would stop the bot posting there, or expose mod-only posts. Empty when it looks fine. */
 async function checkChannel(guild: Guild, channelId: string) {
@@ -77,9 +72,13 @@ export async function handleModChannelCommand(
   }
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   try {
-    const sub = interaction.options.getSubcommand();
+    const sub = interaction.options.getString("action", true);
     if (sub === "set") {
-      const channel = interaction.options.getChannel("channel", true);
+      const channel = interaction.options.getChannel("channel");
+      if (!channel) {
+        await interaction.editReply("Pick the channel.");
+        return;
+      }
       const warnings = await checkChannel(guild, channel.id);
       const previous = await convex.query(api.guildSettings.getModChannel, {
         guildId: guild.id,
@@ -140,7 +139,7 @@ export async function handleModChannelCommand(
       await interaction.editReply(
         modChannelId
           ? `Mod channel: <#${modChannelId}>.`
-          : "No mod channel is set. Use /modchannel set.",
+          : "No mod channel is set. Use /modchannel with the set action.",
       );
     }
   } catch (e) {

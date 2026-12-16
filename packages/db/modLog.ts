@@ -1,7 +1,12 @@
 // Posts a card in the mod channel whenever a command changes a setting, so moderators can see who changed what.
 // Best effort: the command already succeeded, so a failure here is logged and never shown as an error.
 import type { ConvexHttpClient } from "convex/browser";
-import { ChatInputCommandInteraction, EmbedBuilder, Guild } from "discord.js";
+import {
+  ChatInputCommandInteraction,
+  EmbedBuilder,
+  Guild,
+  Message,
+} from "discord.js";
 import { api } from "./convex/_generated/api.js";
 import { CARD_COLOR } from "./convex/brandColors.js";
 
@@ -15,7 +20,7 @@ const REMOVAL_WORDS = /cleared|turned off|no longer|removed|moved/i;
  */
 export async function announceToMods(
   guild: Guild,
-  interaction: ChatInputCommandInteraction,
+  source: ChatInputCommandInteraction | Message,
   change: string,
   convex: ConvexHttpClient,
   apiToken: string,
@@ -24,22 +29,29 @@ export async function announceToMods(
   try {
     const target =
       channelId ??
-      (await convex.query(api.tags.tagStatus, { guildId: guild.id, apiToken }))
-        .modChannelId;
+      (await convex.query(api.guildSettings.getModChannel, {
+        guildId: guild.id,
+        apiToken,
+      }));
     if (!target) return;
     const channel = await guild.channels.fetch(target);
     if (!channel || !("send" in channel)) return;
 
-    const sub = interaction.options.getSubcommand(false);
-    const command = `/${interaction.commandName}${sub ? ` ${sub}` : ""}`;
-    const member = interaction.member;
+    const user = source instanceof Message ? source.author : source.user;
+    const sub =
+      source instanceof Message
+        ? null
+        : source.options.getString("action", false);
+    const command =
+      source instanceof Message
+        ? source.content.trim().split(/\s/)[0]
+        : `/${source.commandName}${sub ? ` ${sub}` : ""}`;
+    const member = source.member;
     const name =
-      member && "displayName" in member
-        ? member.displayName
-        : interaction.user.username;
+      member && "displayName" in member ? member.displayName : user.username;
     const embed = new EmbedBuilder()
       .setColor(REMOVAL_WORDS.test(change) ? REMOVED : ENABLED)
-      .setAuthor({ name, iconURL: interaction.user.displayAvatarURL() })
+      .setAuthor({ name, iconURL: user.displayAvatarURL() })
       .setTitle("Settings changed")
       .setDescription(change)
       .addFields({ name: "Command", value: `\`${command}\``, inline: true })

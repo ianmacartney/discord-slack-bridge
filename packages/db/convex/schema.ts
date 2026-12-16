@@ -27,6 +27,7 @@ export const DiscordChannel = {
   topic: nullable(v.string()),
   type: v.number(),
 };
+
 export type DiscordChannel = ObjectType<typeof DiscordChannel>;
 export const Channels = Table("channels", {
   slackChannelId: v.optional(v.string()),
@@ -63,6 +64,7 @@ export const DiscordMessage = {
     ),
   ),
 };
+
 export type DiscordMessage = ObjectType<typeof DiscordMessage>;
 export const Messages = Table("messages", {
   authorId: v.id("users"),
@@ -72,6 +74,8 @@ export const Messages = Table("messages", {
   slackTs: v.optional(v.string()),
   privateChannel: v.optional(v.boolean()),
   fromModerator: v.optional(v.boolean()),
+  fromTeam: v.optional(v.boolean()),
+  guildId: v.optional(v.string()),
   ...DiscordMessage,
 });
 
@@ -90,6 +94,7 @@ export const DiscordThread = {
   parentId: nullable(v.string()),
   type: v.number(),
 };
+
 export type DiscordThread = ObjectType<typeof DiscordThread>;
 export const Threads = Table("threads", {
   channelId: v.id("channels"),
@@ -116,10 +121,18 @@ export const DiscordUser = {
   tag: v.string(),
   username: v.string(),
 };
+
 export type DiscordUser = ObjectType<typeof DiscordUser>;
 export const Users = Table("users", {
   slackUserId: v.optional(v.string()),
   ...DiscordUser,
+});
+
+export const HelpPoints = Table("helpPoints", {
+  discordUserId: v.string(),
+  discordMessageId: v.string(),
+  givenBy: v.string(),
+  points: v.number(),
 });
 
 export const Registrations = Table("registrations", {
@@ -153,6 +166,7 @@ export const moderationActionKind = v.union(
   v.literal("ban"),
   v.literal("warn"),
   v.literal("untimeout"),
+  v.literal("unban"),
 );
 export const moderationActionStatus = v.union(
   v.literal("proposed"),
@@ -180,6 +194,8 @@ export const ModerationActions = Table("moderationActions", {
   note: v.optional(v.string()),
   alertId: v.optional(v.id("modAlerts")),
   deleteMessageDays: v.optional(v.number()),
+  guildId: v.optional(v.string()),
+  undoes: v.optional(v.id("moderationActions")),
 });
 
 export const GuildSettings = Table("guildSettings", {
@@ -191,13 +207,21 @@ export const GuildSettings = Table("guildSettings", {
   rulesChannelId: v.optional(nullable(v.string())),
   selfPromoChannelId: v.optional(nullable(v.string())),
   vipChannelIds: v.optional(v.array(v.string())),
+  models: v.optional(
+    v.object({
+      decision: v.optional(v.string()),
+      title: v.optional(v.string()),
+    }),
+  ),
 });
 
 export const ModAlerts = Table("modAlerts", {
   kind: v.string(),
   targetDiscordUserId: v.string(),
-  channelId: v.string(),
-  discordMessageId: v.string(),
+  guildId: v.optional(v.string()),
+  channelId: v.optional(v.string()),
+  discordMessageId: v.optional(v.string()),
+  review: v.optional(v.boolean()),
   content: v.string(),
   confidence: v.optional(v.number()),
   reason: v.string(),
@@ -302,6 +326,9 @@ export default defineSchema({
     .index("id", ["id"])
     .index("slackThreadTs", ["slackThreadTs"])
     .index("version", ["version"]),
+  helpPoints: HelpPoints.table
+    .index("by_discordUserId", ["discordUserId"])
+    .index("by_discordMessageId", ["discordMessageId"]),
   users: Users.table
     .index("id", ["id"])
     .index("by_slackUserId", ["slackUserId"])
