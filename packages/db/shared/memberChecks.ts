@@ -24,8 +24,6 @@ export const TEAM_ROLE_ID = "1019375583387463710";
 
 export const MODERATOR_ROLE_ID = "1402450855881474269";
 
-export const CHAMPION_ROLE_IDS = ["1174470544142381239", "1265369782425882706"];
-
 export const isModerator = (guild: APIGuild, member: APIGuildMember) =>
   member.roles.includes(MODERATOR_ROLE_ID) ||
   new PermissionsBitField(

@@ -197,3 +197,31 @@ export const settingsFor = async (
         .withIndex("by_guildId", (q) => q.eq("guildId", guildId))
         .unique()
     : null;
+
+export const getBanImmuneRoles = apiQuery({
+  args: { guildId: v.string() },
+  returns: v.array(v.string()),
+  handler: async ({ db }, { guildId }) =>
+    (await settingsFor(db, guildId))?.banImmuneRoleIds ?? [],
+});
+
+export const setBanImmuneRoles = apiMutation({
+  args: { guildId: v.string(), roleIds: v.array(v.string()) },
+  returns: v.null(),
+  handler: async ({ db }, { guildId, roleIds }) => {
+    const row = await settingsFor(db, guildId);
+    if (row) {
+      await db.patch("guildSettings", row._id, { banImmuneRoleIds: roleIds });
+    } else {
+      await db.insert("guildSettings", { guildId, banImmuneRoleIds: roleIds });
+    }
+    return null;
+  },
+});
+
+export const banImmuneRolesFor = internalQuery({
+  args: { guildId: v.string() },
+  returns: v.array(v.string()),
+  handler: async ({ db }, { guildId }) =>
+    (await settingsFor(db, guildId))?.banImmuneRoleIds ?? [],
+});

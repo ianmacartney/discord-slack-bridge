@@ -18,7 +18,6 @@ import {
   Routes,
 } from "discord.js";
 import {
-  CHAMPION_ROLE_IDS,
   isModerator,
   outranksMember,
   TEAM_ROLE_ID,
@@ -38,6 +37,7 @@ const safetyBlock = (
   targetId: string,
   member: APIGuildMember | null,
   me: APIGuildMember,
+  banImmuneRoleIds: string[],
 ) => {
   const exempt = (env.MODERATION_EXEMPT_USER_IDS ?? "")
     .split(",")
@@ -51,8 +51,8 @@ const safetyBlock = (
   if (isModerator(guild, member)) return "target is an admin or moderator";
   if (member.roles.includes(TEAM_ROLE_ID))
     return "target is on the Convex team";
-  if (member.roles.some((id) => CHAMPION_ROLE_IDS.includes(id)))
-    return "target is a champion";
+  if (member.roles.some((id) => banImmuneRoleIds.includes(id)))
+    return "target has a ban-immune role";
   if (!outranksMember(guild, me, member))
     return "target's top role is not below the bot's";
   return null;
@@ -423,7 +423,7 @@ export const execute = internalAction({
         rest.get(Routes.guild(guildId)) as Promise<APIGuild>,
         rest.get(Routes.user()) as Promise<APIUser>,
       ]);
-      const [me, member] = await Promise.all([
+      const [me, member, banImmuneRoleIds] = await Promise.all([
         rest.get(
           Routes.guildMember(guildId, botUser.id),
         ) as Promise<APIGuildMember>,
@@ -432,11 +432,12 @@ export const execute = internalAction({
             Routes.guildMember(guildId, target),
           ) as Promise<APIGuildMember>
         ).catch(() => null),
+        ctx.runQuery(internal.guildSettings.banImmuneRolesFor, { guildId }),
       ]);
 
       const blocked = UNDO_KINDS.has(action.action)
         ? null
-        : safetyBlock(guild, target, member, me);
+        : safetyBlock(guild, target, member, me, banImmuneRoleIds);
       if (blocked) {
         await logAction(ctx, rest, guildId, action, "skipped", blocked);
         return await finish("skipped", blocked);

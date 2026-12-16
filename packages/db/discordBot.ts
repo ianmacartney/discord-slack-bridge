@@ -41,12 +41,15 @@ import {
   modChannelCommand,
 } from "./modChannelCommand.js";
 import {
+  banImmuneCommand,
+  handleBanImmuneCommand,
+} from "./banImmuneCommand.js";
+import {
   handleTagsAutocomplete,
   handleTagsCommand,
   tagsCommand,
 } from "./tagCommand.js";
 import {
-  CHAMPION_ROLE_IDS,
   isPublicChannel,
   MODERATOR_PERMISSIONS,
   MODERATOR_ROLE_ID,
@@ -105,6 +108,7 @@ const BUILT_IN_COMMANDS = [
   modChannelCommand,
   forwardFromCommand,
   ...channelSettingCommands,
+  banImmuneCommand,
   leaderboardCommand,
 ];
 
@@ -174,9 +178,6 @@ bot.on("messageCreate", async (msg) => {
     privateChannel: !msg.inGuild() || !isPublicChannel(msg.channel),
     fromModerator,
     fromTeam,
-    fromChampion: !!msg.member?.roles.cache.some((r) =>
-      CHAMPION_ROLE_IDS.includes(r.id),
-    ),
     fromVerified:
       !!verifiedRoleId && !!msg.member?.roles.cache.has(verifiedRoleId),
     apiToken,
@@ -388,6 +389,14 @@ bot.on("interactionCreate", async (interaction) => {
     CHANNEL_SETTING_COMMANDS.includes(interaction.commandName)
   ) {
     await handleChannelSettingCommand(interaction, convex, apiToken);
+    return;
+  }
+
+  if (
+    interaction.isChatInputCommand() &&
+    interaction.commandName === "banimmune"
+  ) {
+    await handleBanImmuneCommand(interaction, convex, apiToken);
     return;
   }
 

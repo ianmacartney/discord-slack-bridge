@@ -12,6 +12,7 @@ import {
   env,
 } from "./_generated/server";
 import { apiMutation } from "./apiFunctions";
+import { settingsFor } from "./guildSettings";
 import { limitPerPerson } from "./limits";
 import { checkRaid } from "./moderation";
 import { blockedLink, inviteCodes } from "./violations";
@@ -181,6 +182,10 @@ export const receiveMessage = apiMutation({
       await touchThread(ctx, { threadId });
       dbThread = (await ctx.db.get("threads", threadId))!;
     }
+    const immuneRoles =
+      (await settingsFor(ctx.db, guildId))?.banImmuneRoleIds ?? [];
+    const banImmune =
+      !!fromChampion || author.roles.some((id) => immuneRoles.includes(id));
     const messageId = await getOrCreate(ctx.db, "messages", {
       ...message,
       authorId,
@@ -189,15 +194,14 @@ export const receiveMessage = apiMutation({
       privateChannel,
       fromModerator,
       fromTeam,
-      fromChampion,
+      fromChampion: banImmune,
       fromVerified,
       guildId,
     });
 
     const fromPerson =
       !author.bot && (message.type === 0 || message.type === 19);
-    const checkable =
-      fromPerson && !privateChannel && !fromTeam && !fromChampion;
+    const checkable = fromPerson && !privateChannel && !fromTeam && !banImmune;
     const partOfRaid =
       checkable &&
       (await checkRaid(
@@ -238,7 +242,7 @@ export const receiveMessage = apiMutation({
     if (
       fromPerson &&
       !fromTeam &&
-      !fromChampion &&
+      !banImmune &&
       !partOfRaid &&
       !link &&
       (!privateChannel ||

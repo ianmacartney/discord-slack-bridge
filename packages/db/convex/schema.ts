@@ -213,6 +213,7 @@ export const GuildSettings = Table("guildSettings", {
   rulesChannelId: v.optional(nullable(v.string())),
   selfPromoChannelId: v.optional(nullable(v.string())),
   vipChannelIds: v.optional(v.array(v.string())),
+  banImmuneRoleIds: v.optional(v.array(v.string())),
 });
 
 export const ModAlerts = Table("modAlerts", {
