@@ -8,9 +8,12 @@ import {
   ComponentType,
   EmbedBuilder,
   GatewayIntentBits,
+  Guild,
+  GuildMember,
   MessageFlags,
   Partials,
   PermissionFlagsBits,
+  Role,
   StringSelectMenuBuilder,
 } from "discord.js";
 import { api } from "./convex/_generated/api.js";
@@ -19,27 +22,38 @@ import { isTeamRole } from "./convex/violations.js";
 import type { Id } from "./convex/_generated/dataModel.js";
 import { handleModText } from "./modCommands.js";
 import {
+  handleHelperText,
+  handleLeaderboardCommand,
+  leaderboardCommand,
+} from "./helperCommand.js";
+import {
+  forwardFromCommand,
   handleForwardFromCommand,
   handleForwardText,
-  registerForwardFromCommand,
 } from "./forwardFromCommand.js";
 import {
   CHANNEL_SETTING_COMMANDS,
+  channelSettingCommands,
   handleChannelSettingCommand,
-  registerChannelSettingCommands,
 } from "./channelSettingsCommand.js";
 import {
   handleModChannelCommand,
-  registerModChannelCommand,
+  modChannelCommand,
 } from "./modChannelCommand.js";
+import {
+  banImmuneCommand,
+  handleBanImmuneCommand,
+} from "./banImmuneCommand.js";
 import {
   handleTagsAutocomplete,
   handleTagsCommand,
-  registerTagsCommand,
+  tagsCommand,
 } from "./tagCommand.js";
 import {
   isPublicChannel,
   MODERATOR_PERMISSIONS,
+  MODERATOR_ROLE_ID,
+  TEAM_ROLE_ID,
 } from "./shared/memberChecks.js";
 import {
   serializeAuthor,
@@ -66,6 +80,13 @@ if (!autoReplyChannelId) {
 
 const verifiedRoleId = process.env.VERIFICATION_ROLE_ID;
 
+const isTeam = (role: Role) =>
+  role.id === TEAM_ROLE_ID || isTeamRole(role.name);
+
+const isModeratorMember = (member: GuildMember) =>
+  member.permissions.any(MODERATOR_PERMISSIONS) ||
+  member.roles.cache.has(MODERATOR_ROLE_ID);
+
 const deploymentUrl = process.env.CONVEX_URL;
 if (!deploymentUrl) throw new Error("Specify CONVEX_URL as an env variable");
 console.log(`Server address: ${deploymentUrl}`);
@@ -82,38 +103,52 @@ const bot = new Client({
   partials: [Partials.Message],
 });
 
+const BUILT_IN_COMMANDS = [
+  tagsCommand,
+  modChannelCommand,
+  forwardFromCommand,
+  ...channelSettingCommands,
+  banImmuneCommand,
+  leaderboardCommand,
+];
+
+const registerCommands = async (guild: Guild) => {
+  const commands = BUILT_IN_COMMANDS.map((c) => c.toJSON());
+  try {
+    await guild.commands.set(commands);
+    console.log(
+      `Registered ${commands.length} slash commands in ${guild.name}`,
+    );
+  } catch (e) {
+    console.error(`Could not register slash commands in ${guild.name}:`, e);
+  }
+};
+
 bot.on("clientReady", async () => {
   console.log(`Logged in as ${bot.user?.tag}!`);
   console.log(
     `Bot is in ${bot.guilds.cache.size} guilds: ${bot.guilds.cache.map((guild) => guild.name).join(", ")}`,
   );
-  for (const guild of bot.guilds.cache.values()) {
-    try {
-      await registerTagsCommand(guild);
-    } catch (e) {
-      console.error(`Could not register /tags in ${guild.name}:`, e);
-    }
-    try {
-      await registerModChannelCommand(guild);
-    } catch (e) {
-      console.error(`Could not register /modchannel in ${guild.name}:`, e);
-    }
-    try {
-      await registerForwardFromCommand(guild);
-    } catch (e) {
-      console.error(`Could not register /forwardfrom in ${guild.name}:`, e);
-    }
-    try {
-      await registerChannelSettingCommands(guild);
-    } catch (e) {
-      console.error(`Could not register channel commands in ${guild.name}:`, e);
-    }
-  }
+  for (const guild of bot.guilds.cache.values()) await registerCommands(guild);
+});
+
+bot.on("guildCreate", async (guild) => {
+  await registerCommands(guild);
 });
 
 bot.on("messageCreate", async (msg) => {
   if (await handleForwardText(msg, convex, apiToken)) return;
-  if (await handleModText(msg, convex, apiToken)) return;
+  const command = await handleModText(msg, convex, apiToken);
+  if (command && msg.member && isModeratorMember(msg.member)) return;
+  if (
+    await handleHelperText(
+      msg,
+      convex,
+      apiToken,
+      !!msg.member && isModeratorMember(msg.member),
+    )
+  )
+    return;
   let channel, thread;
   if (
     (msg.channel.type === ChannelType.PublicThread ||
@@ -127,19 +162,24 @@ bot.on("messageCreate", async (msg) => {
     channel = serializeChannel(msg.channel);
   }
 
+  const fromModerator = !!msg.member && isModeratorMember(msg.member);
+  const fromTeam = fromModerator || !!msg.member?.roles.cache.some(isTeam);
   const args = {
     author: serializeAuthor(msg),
     message: serializeMessage(msg),
     channel,
     thread,
+    guildId: msg.guildId ?? undefined,
     pingedTeam:
-      !msg.member?.roles.cache.some((r) => isTeamRole(r.name)) &&
-      (msg.mentions.roles.some((r) => isTeamRole(r.name)) ||
-        !!msg.mentions.members?.some((m) =>
-          m.roles.cache.some((r) => isTeamRole(r.name)),
-        )),
+      !fromTeam &&
+      (msg.mentions.roles.some(isTeam) ||
+        !!msg.mentions.members?.some((m) => m.roles.cache.some(isTeam))),
+    pingedEveryone: msg.mentions.everyone,
     privateChannel: !msg.inGuild() || !isPublicChannel(msg.channel),
-    fromModerator: !!msg.member?.permissions.any(MODERATOR_PERMISSIONS),
+    fromModerator,
+    fromTeam,
+    fromVerified:
+      !!verifiedRoleId && !!msg.member?.roles.cache.has(verifiedRoleId),
     apiToken,
   };
   console.log(
@@ -176,6 +216,16 @@ bot.on("messageDelete", async (msg) => {
   }
 });
 
+bot.on("messageDeleteBulk", async (messages) => {
+  for (const id of messages.keys()) {
+    try {
+      await convex.mutation(api.discord.deleteMessage, { id, apiToken });
+    } catch (e) {
+      console.error(e);
+    }
+  }
+});
+
 bot.on("threadCreate", async (thread) => {
   console.log(`new thread ${thread.id} "${thread.name}" in ${thread.parentId}`);
   if (autoReplyChannelId && thread.parentId === autoReplyChannelId) {
@@ -190,17 +240,21 @@ bot.on("threadCreate", async (thread) => {
           })
         : null;
     try {
-      const embed = new EmbedBuilder().setColor("#d7b3cf").setDescription(
-        `**Thanks for posting in <#1088161997662724167>.**
-        Reminder: If you have a [Convex Pro account](https://www.convex.dev/pricing), use the [Convex Dashboard](https://dashboard.convex.dev/) to file support tickets.
-
-        - Provide context: What are you trying to achieve, what is the end-user interaction, what are you seeing? (full error message, command output, etc.)
-        - Use [search.convex.dev](https://search.convex.dev) to search Docs, Stack, and Discord all at once.
-        - Additionally, you can post your questions in the Convex Community's <#1228095053885476985> channel to receive a response from AI.
-        - Avoid tagging staff unless specifically instructed.
-
-        Thank you!`,
-      );
+      const embed = new EmbedBuilder()
+        .setColor("#d7b3cf")
+        .setDescription(
+          [
+            `**Thanks for posting in <#${autoReplyChannelId}>.**`,
+            "Reminder: If you have a [Convex Pro account](https://www.convex.dev/pricing), use the [Convex Dashboard](https://dashboard.convex.dev/) to file support tickets.",
+            "",
+            "- Provide context: What are you trying to achieve, what is the end-user interaction, what are you seeing? (full error message, command output, etc.)",
+            "- Use [search.convex.dev](https://search.convex.dev) to search Docs, Stack, and Discord all at once.",
+            "- Additionally, you can post your questions in the Convex Community's <#1228095053885476985> channel to receive a response from AI.",
+            "- Avoid tagging staff unless specifically instructed.",
+            "",
+            "Thank you!",
+          ].join("\n"),
+        );
 
       const actionRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
@@ -283,6 +337,7 @@ const MOD_APPROVAL_PERMISSION = {
   ban: PermissionFlagsBits.BanMembers,
   warn: PermissionFlagsBits.ModerateMembers,
   untimeout: PermissionFlagsBits.ModerateMembers,
+  unban: PermissionFlagsBits.BanMembers,
 } as const;
 
 const ALERT_PERMISSION = {
@@ -306,9 +361,6 @@ bot.on("interactionCreate", async (interaction) => {
   if (interaction.isAutocomplete() && interaction.commandName === "tags") {
     await handleTagsAutocomplete(interaction, convex, apiToken);
     return;
-  }
-  if (interaction.isChatInputCommand() && interaction.commandName === "ping") {
-    await interaction.reply("Pong!");
   }
 
   if (interaction.isChatInputCommand() && interaction.commandName === "tags") {
@@ -337,6 +389,80 @@ bot.on("interactionCreate", async (interaction) => {
     CHANNEL_SETTING_COMMANDS.includes(interaction.commandName)
   ) {
     await handleChannelSettingCommand(interaction, convex, apiToken);
+    return;
+  }
+
+  if (
+    interaction.isChatInputCommand() &&
+    interaction.commandName === "banimmune"
+  ) {
+    await handleBanImmuneCommand(interaction, convex, apiToken);
+    return;
+  }
+
+  if (
+    interaction.isChatInputCommand() &&
+    interaction.commandName === "leaderboard"
+  ) {
+    await handleLeaderboardCommand(
+      interaction,
+      convex,
+      apiToken,
+      interaction.inCachedGuild() && isModeratorMember(interaction.member),
+    );
+    return;
+  }
+
+  if (interaction.isButton() && interaction.customId.startsWith("undo:")) {
+    await interaction.deferUpdate();
+    const [, action, actionId] = interaction.customId.split(":");
+    const needed =
+      action === "ban"
+        ? PermissionFlagsBits.BanMembers
+        : PermissionFlagsBits.ModerateMembers;
+    if (!interaction.memberPermissions?.has(needed)) {
+      await interaction.followUp({
+        content: `You need permission to ${action} members to undo this.`,
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+    const original = interaction.message.embeds[0];
+    const withFooter = (text: string, keepButton = false) => ({
+      components: keepButton ? interaction.message.components : [],
+      embeds: original
+        ? [
+            EmbedBuilder.from(original)
+              .setColor(CARD_COLOR.muted)
+              .setFooter({ text }),
+          ]
+        : [],
+      allowedMentions: { parse: [] },
+    });
+    try {
+      await interaction.editReply(
+        withFooter(`Undoing, asked by ${interaction.user.username}`),
+      );
+      const result = await convex.action(api.moderation_node.undo, {
+        actionId: actionId as Id<"moderationActions">,
+        decidedBy: interaction.user.id,
+        apiToken,
+      });
+      await interaction.editReply(
+        withFooter(
+          result.ok
+            ? `Undone by ${interaction.user.username}`
+            : `Not undone (${result.status ?? "not found"})`,
+          !result.ok,
+        ),
+      );
+    } catch (e) {
+      console.error(e);
+      await interaction.followUp({
+        content: "Something went wrong.",
+        flags: MessageFlags.Ephemeral,
+      });
+    }
     return;
   }
 

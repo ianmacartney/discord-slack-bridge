@@ -20,7 +20,12 @@ export const MODERATOR_PERMISSIONS = [
 const rolesOf = (guild: APIGuild, member: APIGuildMember) =>
   guild.roles.filter((r) => r.id === guild.id || member.roles.includes(r.id));
 
+export const TEAM_ROLE_ID = "1019375583387463710";
+
+export const MODERATOR_ROLE_ID = "1402450855881474269";
+
 export const isModerator = (guild: APIGuild, member: APIGuildMember) =>
+  member.roles.includes(MODERATOR_ROLE_ID) ||
   new PermissionsBitField(
     rolesOf(guild, member).map((r) => BigInt(r.permissions)),
   ).any(MODERATOR_PERMISSIONS);

@@ -10,6 +10,7 @@ const limiter = new RateLimiter(components.rateLimiter, {
     capacity: 1,
   },
   raidCheck: { kind: "fixed window", rate: 5, period: 10 * SECOND },
+  helpedCredit: { kind: "fixed window", rate: 1, period: 24 * 60 * MINUTE },
 });
 
 type LimitName = keyof NonNullable<typeof limiter.limits>;;

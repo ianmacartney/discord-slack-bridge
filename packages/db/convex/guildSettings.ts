@@ -1,7 +1,8 @@
 import { v } from "convex/values";
-import { env, internalQuery } from "./_generated/server";
+import { DatabaseReader, internalQuery } from "./_generated/server";
 import { apiMutation, apiQuery } from "./apiFunctions";
 import { nullable } from "convex-helpers/validators";
+import { Doc } from "./_generated/dataModel";
 
 export const getTagForum = apiQuery({
   args: { guildId: v.string() },
@@ -77,7 +78,7 @@ export const modChannelFor = internalQuery({
           .withIndex("by_guildId", (q) => q.eq("guildId", guildId))
           .unique()
       : null;
-    return row?.modChannelId ?? env.MOD_CHANNEL_ID ?? null;
+    return row?.modChannelId ?? null;
   },
 });
 
@@ -184,4 +185,43 @@ export const setForwardFrom = apiMutation({
     }
     return null;
   },
+});
+
+export const settingsFor = async (
+  db: DatabaseReader,
+  guildId: string | null | undefined,
+): Promise<Doc<"guildSettings"> | null> =>
+  guildId
+    ? await db
+        .query("guildSettings")
+        .withIndex("by_guildId", (q) => q.eq("guildId", guildId))
+        .unique()
+    : null;
+
+export const getBanImmuneRoles = apiQuery({
+  args: { guildId: v.string() },
+  returns: v.array(v.string()),
+  handler: async ({ db }, { guildId }) =>
+    (await settingsFor(db, guildId))?.banImmuneRoleIds ?? [],
+});
+
+export const setBanImmuneRoles = apiMutation({
+  args: { guildId: v.string(), roleIds: v.array(v.string()) },
+  returns: v.null(),
+  handler: async ({ db }, { guildId, roleIds }) => {
+    const row = await settingsFor(db, guildId);
+    if (row) {
+      await db.patch("guildSettings", row._id, { banImmuneRoleIds: roleIds });
+    } else {
+      await db.insert("guildSettings", { guildId, banImmuneRoleIds: roleIds });
+    }
+    return null;
+  },
+});
+
+export const banImmuneRolesFor = internalQuery({
+  args: { guildId: v.string() },
+  returns: v.array(v.string()),
+  handler: async ({ db }, { guildId }) =>
+    (await settingsFor(db, guildId))?.banImmuneRoleIds ?? [],
 });

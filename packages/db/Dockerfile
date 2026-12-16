@@ -1,4 +1,4 @@
-FROM node:20 AS builder
+FROM node:24 AS builder
 
 RUN npm install -g pnpm@12.8.1
 WORKDIR /usr/src/app
@@ -10,7 +10,7 @@ RUN printf 'allowBuilds:\n  esbuild: true\n' > pnpm-workspace.yaml
 RUN pnpm install --prod
 
 
-FROM node:20-alpine
+FROM node:24-alpine
 
 USER node
 WORKDIR /usr/src/app

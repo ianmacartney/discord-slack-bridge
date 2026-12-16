@@ -25,100 +25,70 @@ const MAX_NAME_LENGTH = 20;
 /** An error whose message is safe to show to the moderator who ran the command. */
 class UserError extends Error {}
 
+const ACTIONS = [
+  { name: "add a tag", value: "add" },
+  { name: "edit a tag", value: "edit" },
+  { name: "delete tags", value: "delete" },
+  { name: "delete all tags (asks you to confirm)", value: "delete-all" },
+  { name: "set the forum to auto-tag", value: "forum" },
+  { name: "stop auto-tagging", value: "clear-forum" },
+];
+
 export const tagsCommand = new SlashCommandBuilder()
   .setName("tags")
   .setDescription("Auto-tagging of new support posts")
   // Moderators (anyone who can delete messages) and admins by default.
   .setDefaultMemberPermissions(P.ManageMessages)
-  .addSubcommand((s) =>
-    s
-      .setName("forum")
-      .setDescription("Set the support forum whose new posts are auto-tagged")
-      .addChannelOption((o) =>
-        o
-          .setName("channel")
-          .setDescription("The forum channel")
-          .addChannelTypes(ChannelType.GuildForum)
-          .setRequired(true),
-      ),
+  .addStringOption((o) =>
+    o
+      .setName("action")
+      .setDescription("What to do")
+      .addChoices(...ACTIONS)
+      .setRequired(true),
   )
-  .addSubcommand((s) =>
-    s.setName("clear-forum").setDescription("Stop auto-tagging"),
-  )
-  .addSubcommand((s) =>
-    s
-      .setName("add")
+  .addStringOption((o) =>
+    o
+      .setName("tag")
       .setDescription(
-        "Add a tag to the forum, optionally telling Jev when to use it",
+        "The tag's name. To delete several, separate them with commas",
       )
-      .addStringOption((o) =>
-        o
-          .setName("name")
-          .setDescription("Tag name")
-          .setMaxLength(MAX_NAME_LENGTH)
-          .setRequired(true),
-      )
-      .addStringOption((o) =>
-        o
-          .setName("when")
-          .setDescription(
-            "When Jev should apply it, in plain words (default: the name)",
-          )
-          .setMaxLength(300),
-      )
-      .addStringOption((o) =>
-        o.setName("emoji").setDescription("An emoji, for example 🐛"),
-      ),
+      .setAutocomplete(true),
   )
-  .addSubcommand((s) =>
-    s
-      .setName("edit")
-      .setDescription("Change a tag's name, emoji or when Jev uses it")
-      .addStringOption((o) =>
-        o
-          .setName("tag")
-          .setDescription("The tag to change")
-          .setAutocomplete(true)
-          .setRequired(true),
+  .addStringOption((o) =>
+    o
+      .setName("when")
+      .setDescription(
+        "When Jev should apply it, in plain words (default: the name)",
       )
-      .addStringOption((o) =>
-        o
-          .setName("new_name")
-          .setDescription("New name")
-          .setMaxLength(MAX_NAME_LENGTH),
-      )
-      .addStringOption((o) =>
-        o
-          .setName("when")
-          .setDescription("When Jev should apply it")
-          .setMaxLength(300),
-      )
-      .addStringOption((o) =>
-        o.setName("emoji").setDescription("An emoji, or none to remove it"),
-      ),
+      .setMaxLength(300),
   )
-  .addSubcommand((s) =>
-    s
-      .setName("delete")
-      .setDescription("Remove tags from the forum and stop Jev using them")
-      .addStringOption((o) =>
-        o
-          .setName("tags")
-          .setDescription("One or more tags, separated by commas")
-          .setAutocomplete(true)
-          .setRequired(true),
-      ),
+  .addStringOption((o) =>
+    o
+      .setName("emoji")
+      .setDescription("An emoji, for example 🐛, or none to remove it"),
   )
-  .addSubcommand((s) =>
-    s
-      .setName("delete-all")
-      .setDescription("Remove every tag except Resolved (asks you to confirm)"),
+  .addStringOption((o) =>
+    o
+      .setName("new_name")
+      .setDescription("To rename a tag you edit")
+      .setMaxLength(MAX_NAME_LENGTH),
+  )
+  .addChannelOption((o) =>
+    o
+      .setName("channel")
+      .setDescription("The forum, when setting the forum to auto-tag")
+      .addChannelTypes(ChannelType.GuildForum),
   );
 
-export async function registerTagsCommand(guild: Guild) {
-  // `create` adds or overwrites only this command, unlike `set` which would replace all of them.
-  await guild.commands.create(tagsCommand.toJSON());
-}
+const required = (
+  interaction: ChatInputCommandInteraction,
+  option: string,
+  missing: string,
+) => {
+  const value = interaction.options.getString(option)?.trim();
+  if (!value) throw new UserError(missing);
+  return value;
+};
 
 /** Discord wants a custom emoji as an id and a normal one as its character. "none" removes the emoji. */
 function parseEmoji(input: string) {
@@ -148,7 +118,9 @@ async function autoTagForum(
   });
   const forum = forumId ? await guild.channels.fetch(forumId) : null;
   if (!forum || forum.type !== ChannelType.GuildForum) {
-    throw new UserError("Pick the support forum first with /tags forum.");
+    throw new UserError(
+      'Pick the support forum first with /tags and "set the forum to auto-tag".',
+    );
   }
   return forum;
 }
@@ -169,7 +141,12 @@ async function addTag(
   apiToken: string,
 ) {
   const forum = await autoTagForum(guild, convex, apiToken);
-  const name = interaction.options.getString("name", true).trim();
+  const name = required(interaction, "tag", "Give the new tag's name.");
+  if (name.length > MAX_NAME_LENGTH) {
+    throw new UserError(
+      `A tag name can be at most ${MAX_NAME_LENGTH} characters.`,
+    );
+  }
   const when = interaction.options.getString("when");
   const emojiInput = interaction.options.getString("emoji");
   const tags = currentTags(forum);
@@ -188,7 +165,7 @@ async function addTag(
           emoji: emojiInput ? parseEmoji(emojiInput) : null,
         },
       ],
-      `Added by ${interaction.user.tag} with /tags add`,
+      `Added by ${interaction.user.tag} with /tags`,
     );
   }
   if (when) {
@@ -209,7 +186,7 @@ async function editTag(
   apiToken: string,
 ) {
   const forum = await autoTagForum(guild, convex, apiToken);
-  const name = interaction.options.getString("tag", true).trim();
+  const name = required(interaction, "tag", "Pick the tag to edit.");
   const newName = interaction.options.getString("new_name")?.trim() || null;
   const when = interaction.options.getString("when");
   const emojiInput = interaction.options.getString("emoji");
@@ -243,7 +220,7 @@ async function editTag(
             }
           : t,
       ),
-      `Edited by ${interaction.user.tag} with /tags edit`,
+      `Edited by ${interaction.user.tag} with /tags`,
     );
   }
   if (when || newName) {
@@ -267,8 +244,7 @@ async function deleteTags(
   const forum = await autoTagForum(guild, convex, apiToken);
   const names = [
     ...new Set(
-      interaction.options
-        .getString("tags", true)
+      required(interaction, "tag", "Pick the tags to delete.")
         .split(",")
         .map((name) => name.trim())
         .filter(Boolean),
@@ -301,7 +277,7 @@ async function deleteTags(
   if (keep.size !== tags.length) {
     await forum.setAvailableTags(
       [...keep],
-      `Deleted by ${interaction.user.tag} with /tags delete`,
+      `Deleted by ${interaction.user.tag} with /tags`,
     );
   }
   const list = deleted.map((n) => `"${n}"`).join(", ");
@@ -369,7 +345,7 @@ async function deleteAllTags(
   if (remove.length) {
     await forum.setAvailableTags(
       keep,
-      `Deleted by ${interaction.user.tag} with /tags delete-all`,
+      `Deleted by ${interaction.user.tag} with /tags`,
     );
   }
   for (const d of rules) {
@@ -388,7 +364,9 @@ export async function handleTagsAutocomplete(
   apiToken: string,
 ) {
   const guild = interaction.guild;
-  if (!guild) return interaction.respond([]);
+  if (!guild || interaction.options.getString("action") === "add") {
+    return interaction.respond([]);
+  }
   const focused = interaction.options.getFocused(true);
   const parts = focused.value.split(",");
   const typed = normalize(parts.pop() ?? "");
@@ -423,10 +401,12 @@ export async function handleTagsCommand(
   }
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   try {
-    const sub = interaction.options.getSubcommand();
+    const sub = interaction.options.getString("action", true);
     let change: string;
     if (sub === "forum") {
-      const channel = interaction.options.getChannel("channel", true);
+      const channel = interaction.options.getChannel("channel");
+      if (!channel)
+        throw new UserError("Pick the forum in the channel option.");
       await convex.mutation(api.guildSettings.setTagForum, {
         guildId: guild.id,
         tagForumId: channel.id,
@@ -446,10 +426,12 @@ export async function handleTagsCommand(
       change = await editTag(interaction, guild, convex, apiToken);
     } else if (sub === "delete") {
       change = await deleteTags(interaction, guild, convex, apiToken);
-    } else {
+    } else if (sub === "delete-all") {
       const done = await deleteAllTags(interaction, guild, convex, apiToken);
       if (!done) return;
       change = done;
+    } else {
+      throw new UserError(`Unknown action "${sub}".`);
     }
     await interaction.editReply({ content: change, components: [] });
     await announceToMods(guild, interaction, change, convex, apiToken);

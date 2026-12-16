@@ -12,9 +12,10 @@ import {
   env,
 } from "./_generated/server";
 import { apiMutation } from "./apiFunctions";
+import { settingsFor } from "./guildSettings";
 import { limitPerPerson } from "./limits";
 import { checkRaid } from "./moderation";
-import { inviteCodes } from "./violations";
+import { blockedLink, inviteCodes } from "./violations";
 import {
   DiscordChannel,
   DiscordMessage,
@@ -137,6 +138,11 @@ export const receiveMessage = apiMutation({
     pingedTeam: v.optional(v.boolean()),
     privateChannel: v.optional(v.boolean()),
     fromModerator: v.optional(v.boolean()),
+    guildId: v.optional(v.string()),
+    pingedEveryone: v.optional(v.boolean()),
+    fromTeam: v.optional(v.boolean()),
+    fromChampion: v.optional(v.boolean()),
+    fromVerified: v.optional(v.boolean()),
   },
   handler: async (
     ctx,
@@ -148,6 +154,11 @@ export const receiveMessage = apiMutation({
       pingedTeam,
       privateChannel,
       fromModerator,
+      guildId,
+      pingedEveryone,
+      fromTeam,
+      fromChampion,
+      fromVerified,
     },
   ) => {
     if (!message.content && !message.attachments?.length) {
@@ -171,6 +182,14 @@ export const receiveMessage = apiMutation({
       await touchThread(ctx, { threadId });
       dbThread = (await ctx.db.get("threads", threadId))!;
     }
+    const immuneRoles =
+      (await settingsFor(ctx.db, guildId))?.banImmuneRoleIds ?? [];
+    const banImmune =
+      !!fromChampion || author.roles.some((id) => immuneRoles.includes(id));
+    const verified =
+      !!fromVerified ||
+      (!!env.VERIFICATION_ROLE_ID &&
+        author.roles.includes(env.VERIFICATION_ROLE_ID));
     const messageId = await getOrCreate(ctx.db, "messages", {
       ...message,
       authorId,
@@ -178,11 +197,15 @@ export const receiveMessage = apiMutation({
       threadId,
       privateChannel,
       fromModerator,
+      fromTeam,
+      fromChampion: banImmune,
+      fromVerified: verified,
+      guildId,
     });
 
     const fromPerson =
       !author.bot && (message.type === 0 || message.type === 19);
-    const checkable = fromPerson && !fromModerator;
+    const checkable = fromPerson && !privateChannel && !fromTeam && !banImmune;
     const partOfRaid =
       checkable &&
       (await checkRaid(
@@ -198,6 +221,7 @@ export const receiveMessage = apiMutation({
     if (checkable && /(^|\W)@(everyone|here)\b/.test(message.content)) {
       await ctx.scheduler.runAfter(0, internal.moderation.alertMassMention, {
         messageId,
+        pinged: !!pingedEveryone,
       });
     }
 
@@ -210,10 +234,21 @@ export const receiveMessage = apiMutation({
       });
     }
 
+    const link = checkable ? blockedLink(message.content) : undefined;
+    if (link) {
+      await ctx.scheduler.runAfter(0, internal.moderation.banForBlockedLink, {
+        messageId,
+        link,
+      });
+    }
+
     // Classifying is how a message gets forwarded, so a private channel still counts if it's the /forwardfrom channel.
     if (
       fromPerson &&
+      !fromTeam &&
+      !banImmune &&
       !partOfRaid &&
+      !link &&
       (!privateChannel ||
         (!thread &&
           (await ctx.db.query("guildSettings").take(50)).some(
@@ -228,6 +263,7 @@ export const receiveMessage = apiMutation({
 
     if (
       (message.type === 0 || message.type === 19) &&
+      !link &&
       message.cleanContent &&
       dbChannel.slackChannelId
     ) {

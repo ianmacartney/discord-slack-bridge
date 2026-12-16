@@ -6,10 +6,15 @@ const COMMANDS = {
   ban: P.BanMembers,
   timeout: P.ModerateMembers,
   kick: P.KickMembers,
+  spam: P.BanMembers,
 } as const;
 
+const SPAM_REASON = "Marked as spam by a moderator";
+
 export const parseCommand = (text: string) => {
-  const match = text.trim().match(/^!(ban|timeout|kick)\b\s*\??\s*([\s\S]*)$/i);
+  const match = text
+    .trim()
+    .match(/^!(ban|timeout|kick|spam)\b\s*\??\s*([\s\S]*)$/i);
   if (!match) return null;
   return {
     name: match[1].toLowerCase() as keyof typeof COMMANDS,
@@ -30,12 +35,14 @@ export async function handleModText(
   try {
     const target = await msg.fetchReference();
     await convex.mutation(api.moderation.actFromChat, {
-      action: command.name,
+      action: command.name === "spam" ? "ban" : command.name,
       targetDiscordUserId: target.author.id,
       channelId: target.channelId,
       discordMessageId: target.id,
-      reason: command.reason ?? undefined,
+      reason:
+        command.name === "spam" ? SPAM_REASON : command.reason ?? undefined,
       decidedBy: msg.author.id,
+      guildId: msg.guildId,
       apiToken,
     });
     await msg.delete().catch(() => {});

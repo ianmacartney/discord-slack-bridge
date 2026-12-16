@@ -7,7 +7,6 @@ import type { ConvexHttpClient } from "convex/browser";
 import {
   ChannelType,
   ChatInputCommandInteraction,
-  Guild,
   Message,
   MessageFlags,
   PermissionFlagsBits as P,
@@ -22,39 +21,31 @@ export const forwardFromCommand = new SlashCommandBuilder()
     "Choose the chat channel whose long help requests become support posts",
   )
   .setDefaultMemberPermissions(P.ManageMessages)
-  .addSubcommand((s) =>
-    s
-      .setName("set")
+  .addStringOption((o) =>
+    o
+      .setName("action")
+      .setDescription("What to do")
+      .addChoices(
+        { name: "set where help requests come from", value: "set" },
+        { name: "stop forwarding", value: "clear" },
+        { name: "show the current setting", value: "status" },
+      )
+      .setRequired(true),
+  )
+  .addChannelOption((o) =>
+    o
+      .setName("channel")
       .setDescription(
-        "Set where help requests come from and the forum they go to",
+        "For set: the chat channel to watch, for example #general",
       )
-      .addChannelOption((o) =>
-        o
-          .setName("channel")
-          .setDescription("The chat channel to watch, for example #general")
-          .addChannelTypes(ChannelType.GuildText)
-          .setRequired(true),
-      )
-      .addChannelOption((o) =>
-        o
-          .setName("to")
-          .setDescription("The support forum where posts are opened")
-          .addChannelTypes(ChannelType.GuildForum)
-          .setRequired(true),
-      ),
+      .addChannelTypes(ChannelType.GuildText),
   )
-  .addSubcommand((s) =>
-    s.setName("clear").setDescription("Stop forwarding help requests"),
-  )
-  .addSubcommand((s) =>
-    s
-      .setName("status")
-      .setDescription("Show the channel the bot forwards from"),
+  .addChannelOption((o) =>
+    o
+      .setName("to")
+      .setDescription("For set: the support forum where posts are opened")
+      .addChannelTypes(ChannelType.GuildForum),
   );
-
-export async function registerForwardFromCommand(guild: Guild) {
-  await guild.commands.create(forwardFromCommand.toJSON());
-}
 
 /**
  * A moderator replies to a message with "!forward": the bot opens a support post from the replied-to message. Works in
@@ -119,10 +110,16 @@ export async function handleForwardFromCommand(
   }
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   try {
-    const sub = interaction.options.getSubcommand();
+    const sub = interaction.options.getString("action", true);
     if (sub === "set") {
-      const channel = interaction.options.getChannel("channel", true);
-      const forum = interaction.options.getChannel("to", true);
+      const channel = interaction.options.getChannel("channel");
+      const forum = interaction.options.getChannel("to");
+      if (!channel || !forum) {
+        await interaction.editReply(
+          "Pick the channel to watch and the forum to send posts to.",
+        );
+        return;
+      }
       await convex.mutation(api.guildSettings.setForwardFrom, {
         guildId: guild.id,
         forwardFromChannelId: channel.id,
@@ -155,7 +152,7 @@ export async function handleForwardFromCommand(
       await interaction.editReply(
         fromChannelId && toForumId
           ? `Forwarding long help requests from <#${fromChannelId}> to <#${toForumId}>.`
-          : "Not forwarding. Use /forwardfrom set.",
+          : "Not forwarding. Use /forwardfrom with the set action.",
       );
     }
   } catch (e) {

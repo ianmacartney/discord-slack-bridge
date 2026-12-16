@@ -20,6 +20,7 @@ import type * as discord_node from "../discord_node.js";
 import type * as followup from "../followup.js";
 import type * as followup_node from "../followup_node.js";
 import type * as guildSettings from "../guildSettings.js";
+import type * as helpPoints from "../helpPoints.js";
 import type * as http from "../http.js";
 import type * as indexing from "../indexing.js";
 import type * as limits from "../limits.js";
@@ -58,6 +59,7 @@ declare const fullApi: ApiFromModules<{
   followup: typeof followup;
   followup_node: typeof followup_node;
   guildSettings: typeof guildSettings;
+  helpPoints: typeof helpPoints;
   http: typeof http;
   indexing: typeof indexing;
   limits: typeof limits;
@@ -106,4 +108,5 @@ export declare const internal: FilterApi<
 
 export declare const components: {
   rateLimiter: import("@convex-dev/rate-limiter/_generated/component.js").ComponentApi<"rateLimiter">;
+  helperRanks: import("@convex-dev/aggregate/_generated/component.js").ComponentApi<"helperRanks">;
 };
