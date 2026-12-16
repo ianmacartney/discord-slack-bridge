@@ -28,7 +28,7 @@ import { ActionCtx, env, internalAction } from "./_generated/server";
 import { apiAction } from "./apiFunctions";
 import { discordRest, sendMessage } from "./discord_node";
 import { CARD_COLOR } from "./brandColors";
-import { VIOLATION_TITLES } from "./violations";
+import { isTeamRole, VIOLATION_TITLES } from "./violations";
 
 const UNDO_KINDS = new Set(["unban", "untimeout"]);
 
@@ -49,7 +49,13 @@ const safetyBlock = (
   if (member.user.bot && env.MODERATION_ALLOW_BOT_TARGETS !== "true")
     return "target is a bot";
   if (isModerator(guild, member)) return "target is an admin or moderator";
-  if (member.roles.includes(TEAM_ROLE_ID))
+  if (
+    guild.roles.some(
+      (r) =>
+        member.roles.includes(r.id) &&
+        (r.id === TEAM_ROLE_ID || isTeamRole(r.name)),
+    )
+  )
     return "target is on the Convex team";
   if (member.roles.some((id) => banImmuneRoleIds.includes(id)))
     return "target has a ban-immune role";

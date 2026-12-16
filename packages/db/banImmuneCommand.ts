@@ -15,9 +15,7 @@ const PICK_SECONDS = 120;
 
 export const banImmuneCommand = new SlashCommandBuilder()
   .setName("banimmune")
-  .setDescription(
-    "Choose roles the bot never checks, bans, kicks or times out (admins only)",
-  )
+  .setDescription("Choose roles the bot never checks or acts on (admins only)")
   .setDefaultMemberPermissions(P.Administrator);
 
 const roleList = (ids: string[]) =>
@@ -51,7 +49,7 @@ export const handleBanImmuneCommand = async (
             .setCustomId("banimmune")
             .setMinValues(0)
             .setMaxValues(25)
-            .setDefaultRoles(current),
+            .setDefaultRoles(current.filter((id) => guild.roles.cache.has(id))),
         ),
       ],
     });

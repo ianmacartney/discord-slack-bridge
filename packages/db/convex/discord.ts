@@ -186,6 +186,10 @@ export const receiveMessage = apiMutation({
       (await settingsFor(ctx.db, guildId))?.banImmuneRoleIds ?? [];
     const banImmune =
       !!fromChampion || author.roles.some((id) => immuneRoles.includes(id));
+    const verified =
+      !!fromVerified ||
+      (!!env.VERIFICATION_ROLE_ID &&
+        author.roles.includes(env.VERIFICATION_ROLE_ID));
     const messageId = await getOrCreate(ctx.db, "messages", {
       ...message,
       authorId,
@@ -195,7 +199,7 @@ export const receiveMessage = apiMutation({
       fromModerator,
       fromTeam,
       fromChampion: banImmune,
-      fromVerified,
+      fromVerified: verified,
       guildId,
     });
 
