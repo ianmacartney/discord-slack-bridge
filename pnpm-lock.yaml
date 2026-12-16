@@ -305,7 +305,7 @@ importers:
     devDependencies:
       '@convex-dev/eslint-plugin':
         specifier: ^5.0.0
-        version: 5.0.0(convex@1.46.0(@clerk/clerk-react@4.30.3(react@18.2.0))(react@18.2.0))(eslint@10.11.0(jiti@1.21.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3)
+        version: 5.0.1(convex@1.46.0(@clerk/clerk-react@4.30.3(react@18.2.0))(react@18.2.0))(eslint@10.11.0(jiti@1.21.0)(supports-color@7.2.0))(supports-color@7.2.0)
       '@types/lodash':
         specifier: ^4.14.202
         version: 4.14.202
@@ -426,8 +426,8 @@ packages:
     peerDependencies:
       convex: ^1.43.0
 
-  '@convex-dev/eslint-plugin@5.0.0':
-    resolution: {integrity: sha512-UFhZ7bJBo4mTfa829/mntoAwyC9aKwXe6dxCV7PianSdAfFIbdCwCjWPBmhqn1hNlpqhVU385C/vjL8CXfxA2Q==}
+  '@convex-dev/eslint-plugin@5.0.1':
+    resolution: {integrity: sha512-/zW1ihbthQ+ZRJhzjKVLosmQaLmsbayXu05o7JAKrWMZveBmMX/IuJo1XGZBlhEWL3cBBc1s6uI2XXDar/Pw1A==}
     peerDependencies:
       convex: ^1.43.0
 
@@ -1258,6 +1258,13 @@ packages:
     peerDependenciesMeta:
       typescript:
         optional: true
+
+  '@typescript-eslint/parser@8.58.2':
+    resolution: {integrity: sha512-/Zb/xaIDfxeJnvishjGdcR4jmr7S+bda8PKNhRGdljDM+elXhlvN0FyPSsMnLmJUrVG9aPO6dof80wjMawsASg==}
+    engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
+    peerDependencies:
+      eslint: ^8.57.0 || ^9.0.0 || ^10.0.0
+      typescript: '>=4.8.4 <6.1.0'
 
   '@typescript-eslint/parser@8.71.0':
     resolution: {integrity: sha512-CG4nPk1f2zc8yw4pALqHsFYH2hdo+h1T9daSp21+Hnxi9LOE3GT9hAfTKJCBXVNM2GmYs1eMEP615wPoeOgk3A==}
@@ -3210,15 +3217,16 @@ snapshots:
       - typescript
       - zod
 
-  '@convex-dev/eslint-plugin@5.0.0(convex@1.46.0(@clerk/clerk-react@4.30.3(react@18.2.0))(react@18.2.0))(eslint@10.11.0(jiti@1.21.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3)':
+  '@convex-dev/eslint-plugin@5.0.1(convex@1.46.0(@clerk/clerk-react@4.30.3(react@18.2.0))(react@18.2.0))(eslint@10.11.0(jiti@1.21.0)(supports-color@7.2.0))(supports-color@7.2.0)':
     dependencies:
+      '@typescript-eslint/parser': 8.58.2(eslint@10.11.0(jiti@1.21.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3)
       '@typescript-eslint/types': 8.58.2
       '@typescript-eslint/utils': 8.58.2(eslint@10.11.0(jiti@1.21.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3)
       convex: 1.46.0(@clerk/clerk-react@4.30.3(react@18.2.0))(react@18.2.0)
+      typescript: 5.9.3
     transitivePeerDependencies:
       - eslint
       - supports-color
-      - typescript
 
   '@convex-dev/rate-limiter@0.4.0(convex@1.46.0(@clerk/clerk-react@4.30.3(react@18.2.0))(react@18.2.0))(react@18.2.0)(typescript@5.9.3)':
     dependencies:
@@ -3978,6 +3986,18 @@ snapshots:
       debug: 4.3.4(supports-color@7.2.0)
       eslint: 8.56.0(supports-color@7.2.0)
     optionalDependencies:
+      typescript: 5.9.3
+    transitivePeerDependencies:
+      - supports-color
+
+  '@typescript-eslint/parser@8.58.2(eslint@10.11.0(jiti@1.21.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3)':
+    dependencies:
+      '@typescript-eslint/scope-manager': 8.58.2
+      '@typescript-eslint/types': 8.58.2
+      '@typescript-eslint/typescript-estree': 8.58.2(supports-color@7.2.0)(typescript@5.9.3)
+      '@typescript-eslint/visitor-keys': 8.58.2
+      debug: 4.4.3(supports-color@7.2.0)
+      eslint: 10.11.0(jiti@1.21.0)(supports-color@7.2.0)
       typescript: 5.9.3
     transitivePeerDependencies:
       - supports-color
