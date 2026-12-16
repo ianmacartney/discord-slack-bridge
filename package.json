@@ -11,7 +11,7 @@
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md}\" --ignore-path .gitignore"
   },
   "devDependencies": {
-    "convex": "^1.51.0",
+    "convex": "^1.51.2",
     "prettier": "^3.1.0",
     "turbo": "^2.11.6"
   },

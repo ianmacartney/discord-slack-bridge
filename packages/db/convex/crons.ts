@@ -7,15 +7,10 @@ crons.interval(
   { minutes: 1 }, // Every minute
   internal.algolia.index
 );
-crons.weekly(
-  "Halve helper points",
-  { dayOfWeek: "monday", hourUTC: 4, minuteUTC: 17 },
-  internal.helpPoints.decay,
-  {},
-);
-crons.weekly(
+crons.cron("Halve helper points", "17 4 * * 1", internal.helpPoints.decay, {});
+crons.cron(
   "Weekly moderation digest",
-  { dayOfWeek: "monday", hourUTC: 14, minuteUTC: 23 },
+  "23 14 * * 1",
   internal.moderation_node.postDigest,
 );
 export default crons;

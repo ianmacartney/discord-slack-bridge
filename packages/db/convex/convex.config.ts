@@ -16,8 +16,6 @@ const app = defineApp({
     VERIFICATION_WEBHOOK_TOKEN: v.optional(v.string()),
     AUTO_REPLY_CHANNEL_ID: v.optional(v.string()),
     MODERATION_EXEMPT_USER_IDS: v.optional(v.string()),
-    MODERATOR_ROLE_IDS: v.optional(v.string()),
-    TEAM_ROLE_IDS: v.optional(v.string()),
     MODERATION_ALLOW_BOT_TARGETS: v.optional(v.string()),
   },
 });

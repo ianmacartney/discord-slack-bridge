@@ -66,11 +66,15 @@ export const give = apiMutation({
 });
 
 export const decay = internalMutation({
-  args: { cursor: v.optional(v.union(v.string(), v.null())) },
+  args: {
+    cursor: v.optional(v.union(v.string(), v.null())),
+    startedAt: v.optional(v.number()),
+  },
   returns: v.null(),
-  handler: async (ctx, { cursor }) => {
+  handler: async (ctx, { cursor, startedAt = Date.now() }) => {
     const page = await ctx.db
       .query("helpers")
+      .withIndex("by_creation_time", (q) => q.lt("_creationTime", startedAt))
       .paginate({ numItems: 200, cursor: cursor ?? null });
     for (const helper of page.page) {
       const points = helper.points / 2;
@@ -85,6 +89,7 @@ export const decay = internalMutation({
     if (!page.isDone) {
       await ctx.scheduler.runAfter(0, internal.helpPoints.decay, {
         cursor: page.continueCursor,
+        startedAt,
       });
     }
     return null;

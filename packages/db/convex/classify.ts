@@ -121,7 +121,6 @@ const messageWithContext = v.object({
   replyTo: v.optional(earlierMessage),
   mentionedPeople: v.number(),
   isModerator: v.boolean(),
-  guildId: v.optional(v.string()),
 });
 
 export const getMessageForClassification = internalQuery({
@@ -130,7 +129,6 @@ export const getMessageForClassification = internalQuery({
   handler: async ({ db }, { messageId }) => {
     const message = await db.get("messages", messageId);
     if (!message || !message.cleanContent.trim()) return null;
-
     const [thread, earlier, replied] = await Promise.all([
       message.threadId ? db.get("threads", message.threadId) : null,
       db
@@ -150,20 +148,16 @@ export const getMessageForClassification = internalQuery({
             .unique()
         : null,
     ]);
-
     const name = async (m: Doc<"messages">) => {
       const user = await db.get("users", m.authorId);
       return user?.displayName ?? user?.username ?? "unknown";
     };
-
     const brief = async (m: Doc<"messages">) => ({
       author: await name(m),
       text: m.cleanContent.slice(0, MAX_EARLIER_CHARS),
     });
-
     const kept = (m: Doc<"messages"> | null): m is Doc<"messages"> =>
       !!m && !m.deleted && !!m.cleanContent.trim();
-
     return {
       text: message.cleanContent.slice(0, MAX_MESSAGE_CHARS),
       author: await name(message),
@@ -176,8 +170,7 @@ export const getMessageForClassification = internalQuery({
           ? await brief(replied)
           : undefined,
       mentionedPeople: new Set(message.content.match(/<@!?\d+>/g)).size,
-      isModerator: !!message.fromModerator || !!message.fromTeam,
-      guildId: message.guildId,
+      isModerator: !!message.fromModerator,
     };
   },
 });
@@ -196,9 +189,7 @@ export const suggestReason = internalAction({
       await ctx.runQuery(internal.classify.getMessageByDiscordId, {
         discordMessageId,
       });
-
     if (!message) return "Removed by a moderator";
-
     const { answers } = await decide(
       { message: message.text, author: message.author },
       {
@@ -223,10 +214,8 @@ export const getMessageByDiscordId = internalQuery({
       .query("messages")
       .withIndex("id", (q) => q.eq("id", discordMessageId))
       .unique();
-
     if (!message || !message.cleanContent.trim()) return null;
     const author = await db.get("users", message.authorId);
-
     return {
       text: message.cleanContent.slice(0, MAX_MESSAGE_CHARS),
       author: author?.displayName ?? author?.username ?? "unknown",
@@ -276,7 +265,7 @@ export const judgeRaid = internalAction({
     const channels = new Set(state.posts.map((p) => p.channel)).size;
     console.log(
       `raid (${state.trigger}): ${state.posts.length} messages in ${channels} channels over ${state.spreadSeconds}s, ` +
-        `spam ${spamScore.toFixed(2)}`,
+        `spam ${spamScore.toFixed(2)} → ${spamScore >= THRESHOLD_DEFAULTS.raid ? "ban" : "ignore"}`,
     );
     await ctx.runMutation(internal.moderation.settleRaid, {
       raidId,

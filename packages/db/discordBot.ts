@@ -46,9 +46,11 @@ import {
   tagsCommand,
 } from "./tagCommand.js";
 import {
-  idList,
+  CHAMPION_ROLE_IDS,
   isPublicChannel,
   MODERATOR_PERMISSIONS,
+  MODERATOR_ROLE_ID,
+  TEAM_ROLE_ID,
 } from "./shared/memberChecks.js";
 import {
   serializeAuthor,
@@ -74,32 +76,18 @@ if (!autoReplyChannelId) {
 }
 
 const verifiedRoleId = process.env.VERIFICATION_ROLE_ID;
-let moderatorRoleIds: string[] = [];
-let teamRoleIds: string[] = [];
 
 const isTeam = (role: Role) =>
-  teamRoleIds.includes(role.id) || isTeamRole(role.name);
+  role.id === TEAM_ROLE_ID || isTeamRole(role.name);
 
 const isModeratorMember = (member: GuildMember) =>
   member.permissions.any(MODERATOR_PERMISSIONS) ||
-  member.roles.cache.some((r) => moderatorRoleIds.includes(r.id));
+  member.roles.cache.has(MODERATOR_ROLE_ID);
 
 const deploymentUrl = process.env.CONVEX_URL;
 if (!deploymentUrl) throw new Error("Specify CONVEX_URL as an env variable");
 console.log(`Server address: ${deploymentUrl}`);
 const convex = new ConvexHttpClient(deploymentUrl);
-
-const ROLE_IDS_REFRESH_MS = 10 * 60_000;
-
-const loadRoleIds = async () => {
-  try {
-    const ids = await convex.query(api.guildSettings.roleIds, { apiToken });
-    moderatorRoleIds = idList(ids.moderatorRoleIds);
-    teamRoleIds = idList(ids.teamRoleIds);
-  } catch (e) {
-    console.error("couldn't load role IDs from Convex", e);
-  }
-};
 
 const bot = new Client({
   intents: [
@@ -133,8 +121,6 @@ const registerCommands = async (guild: Guild) => {
 };
 
 bot.on("clientReady", async () => {
-  await loadRoleIds();
-  setInterval(loadRoleIds, ROLE_IDS_REFRESH_MS);
   console.log(`Logged in as ${bot.user?.tag}!`);
   console.log(
     `Bot is in ${bot.guilds.cache.size} guilds: ${bot.guilds.cache.map((guild) => guild.name).join(", ")}`,
@@ -172,7 +158,8 @@ bot.on("messageCreate", async (msg) => {
     channel = serializeChannel(msg.channel);
   }
 
-  const fromTeam = !!msg.member?.roles.cache.some(isTeam);
+  const fromModerator = !!msg.member && isModeratorMember(msg.member);
+  const fromTeam = fromModerator || !!msg.member?.roles.cache.some(isTeam);
   const args = {
     author: serializeAuthor(msg),
     message: serializeMessage(msg),
@@ -185,8 +172,13 @@ bot.on("messageCreate", async (msg) => {
         !!msg.mentions.members?.some((m) => m.roles.cache.some(isTeam))),
     pingedEveryone: msg.mentions.everyone,
     privateChannel: !msg.inGuild() || !isPublicChannel(msg.channel),
-    fromModerator: !!msg.member && isModeratorMember(msg.member),
+    fromModerator,
     fromTeam,
+    fromChampion: !!msg.member?.roles.cache.some((r) =>
+      CHAMPION_ROLE_IDS.includes(r.id),
+    ),
+    fromVerified:
+      !!verifiedRoleId && !!msg.member?.roles.cache.has(verifiedRoleId),
     apiToken,
   };
   console.log(

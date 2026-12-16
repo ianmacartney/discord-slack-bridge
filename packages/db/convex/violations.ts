@@ -99,7 +99,7 @@ export const inviteCodes = (text: string) =>
     ),
   ].map((m) => m[1]);
 
-const BLOCKED_HOSTS = [/(^|\.)ghost-?watch\./i];
+const BLOCKED_HOSTS = [/(^|\.)ghost-?watch\.[a-z]{2,}$/i];
 
 const LINK_WITH_HOST = /(?:https?:\/\/)?((?:[\w-]+\.)+[a-z]{2,})\S*/gi;
 

@@ -50,22 +50,26 @@ export const handleHelperText = async (
     await tell("Bots don't collect helper points.");
     return true;
   }
+  let total: number;
   try {
-    const total = await convex.mutation(api.helpPoints.give, {
+    total = await convex.mutation(api.helpPoints.give, {
       discordUserId: target.author.id,
       discordMessageId: target.id,
       givenBy: msg.author.id,
       apiToken,
     });
-    await target.react("🙏").catch(() => {});
-    await target.reply({
-      content: `<@${target.author.id}> got a helper point from <@${msg.author.id}>. They have ${pointsText(total)}.`,
-      allowedMentions: { parse: [] },
-    });
-    await msg.delete().catch(() => {});
   } catch (e) {
     await tell(errorText(e));
+    return true;
   }
+  await target.react("🙏").catch(() => {});
+  await target
+    .reply({
+      content: `<@${target.author.id}> got a helper point from <@${msg.author.id}>. They have ${pointsText(total)}.`,
+      allowedMentions: { parse: [] },
+    })
+    .catch((e) => console.error("couldn't announce a helper point", e));
+  await msg.delete().catch(() => {});
   return true;
 };
 

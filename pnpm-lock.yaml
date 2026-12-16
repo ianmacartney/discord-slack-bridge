@@ -167,8 +167,8 @@ importers:
   .:
     devDependencies:
       convex:
-        specifier: ^1.51.0
-        version: 1.51.0(@clerk/clerk-react@4.30.3(react@18.2.0))(react@18.2.0)
+        specifier: ^1.51.2
+        version: 1.51.2(@clerk/clerk-react@4.30.3(react@18.2.0))(react@18.2.0)
       prettier:
         specifier: ^3.1.0
         version: 3.2.4
@@ -209,8 +209,8 @@ importers:
         specifier: ^0.7.0
         version: 0.7.0
       convex:
-        specifier: ^1.51.0
-        version: 1.51.0(@clerk/clerk-react@5.61.3(react-dom@18.2.0(react@18.2.0))(react@18.2.0))(react@18.2.0)
+        specifier: ^1.51.2
+        version: 1.51.2(@clerk/clerk-react@5.61.3(react-dom@18.2.0(react@18.2.0))(react@18.2.0))(react@18.2.0)
       dayjs:
         specifier: ^1.11.10
         version: 1.11.10
@@ -283,10 +283,10 @@ importers:
     dependencies:
       '@convex-dev/aggregate':
         specifier: ^0.4.1
-        version: 0.4.1(convex@1.51.0(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(prettier@3.2.4)(react@18.3.1)(typescript@5.9.3)
+        version: 0.4.1(convex@1.51.2(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(prettier@3.2.4)(react@18.3.1)(typescript@5.9.3)
       '@convex-dev/rate-limiter':
         specifier: ^0.4.0
-        version: 0.4.0(convex@1.51.0(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(prettier@3.2.4)(react@18.3.1)(typescript@5.9.3)
+        version: 0.4.0(convex@1.51.2(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(prettier@3.2.4)(react@18.3.1)(typescript@5.9.3)
       '@slack/web-api':
         specifier: ^6.8.1
         version: 6.12.0(debug@4.3.4(supports-color@7.2.0))
@@ -294,11 +294,11 @@ importers:
         specifier: ^4.17.0
         version: 4.22.1
       convex:
-        specifier: ^1.51.0
-        version: 1.51.0(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1)
+        specifier: ^1.51.2
+        version: 1.51.2(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1)
       convex-helpers:
         specifier: ^0.1.137
-        version: 0.1.137(convex@1.51.0(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(prettier@3.2.4)(react@18.3.1)(typescript@5.9.3)
+        version: 0.1.137(convex@1.51.2(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(prettier@3.2.4)(react@18.3.1)(typescript@5.9.3)
       discord.js:
         specifier: ^14.27.0
         version: 14.27.0
@@ -308,7 +308,7 @@ importers:
     devDependencies:
       '@convex-dev/eslint-plugin':
         specifier: ^6.0.1
-        version: 6.0.1(convex@1.51.0(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(eslint@10.11.0(jiti@1.21.0)(supports-color@7.2.0))(supports-color@7.2.0)
+        version: 6.0.1(convex@1.51.2(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(eslint@10.11.0(jiti@1.21.0)(supports-color@7.2.0))(supports-color@7.2.0)
       '@types/lodash':
         specifier: ^4.14.202
         version: 4.14.202
@@ -1659,8 +1659,8 @@ packages:
       zod:
         optional: true
 
-  convex@1.51.0:
-    resolution: {integrity: sha512-Y5gS+JmT2JBq76S3CrQDrdL/Ijs4ZRKsvz3cu5EmHf/QxW18QrHunb5j9WC6lAbWbWc/gvmqpa5lvXzLXFQVJA==}
+  convex@1.51.2:
+    resolution: {integrity: sha512-FHTW+yxQ8NLTMmEup04gx1tQ+RXizHGmXETTT4w5zSAbrYixBIb3mw7rEFokTQSE/xp9JJbzNjJaAisGC9oxNw==}
     engines: {node: '>=22.0.0', npm: '>=7.0.0'}
     hasBin: true
     peerDependencies:
@@ -3114,6 +3114,18 @@ packages:
       utf-8-validate:
         optional: true
 
+  ws@8.23.1:
+    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
+    engines: {node: '>=10.0.0'}
+    peerDependencies:
+      bufferutil: ^4.0.1
+      utf-8-validate: '>=5.0.2'
+    peerDependenciesMeta:
+      bufferutil:
+        optional: true
+      utf-8-validate:
+        optional: true
+
   yallist@4.0.0:
     resolution: {integrity: sha512-3wdGidZyq5PB084XLES5TpOSRA3wjXAlIWMhum2kRcv/41Sn2emQ0dycQW4uZXLejwKvg6EsvbdlVL+FYEct7A==}
 
@@ -3267,11 +3279,11 @@ snapshots:
       csstype: 3.1.1
     optional: true
 
-  '@convex-dev/aggregate@0.4.1(convex@1.51.0(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(prettier@3.2.4)(react@18.3.1)(typescript@5.9.3)':
+  '@convex-dev/aggregate@0.4.1(convex@1.51.2(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(prettier@3.2.4)(react@18.3.1)(typescript@5.9.3)':
     dependencies:
-      '@convex-dev/batch-worker': 0.3.3(convex@1.51.0(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(prettier@3.2.4)(react@18.3.1)(typescript@5.9.3)
-      convex: 1.51.0(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1)
-      convex-helpers: 0.1.128(convex@1.51.0(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(react@18.3.1)(typescript@5.9.3)
+      '@convex-dev/batch-worker': 0.3.3(convex@1.51.2(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(prettier@3.2.4)(react@18.3.1)(typescript@5.9.3)
+      convex: 1.51.2(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1)
+      convex-helpers: 0.1.128(convex@1.51.2(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(react@18.3.1)(typescript@5.9.3)
     transitivePeerDependencies:
       - '@standard-schema/spec'
       - hono
@@ -3280,10 +3292,10 @@ snapshots:
       - typescript
       - zod
 
-  '@convex-dev/batch-worker@0.3.3(convex@1.51.0(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(prettier@3.2.4)(react@18.3.1)(typescript@5.9.3)':
+  '@convex-dev/batch-worker@0.3.3(convex@1.51.2(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(prettier@3.2.4)(react@18.3.1)(typescript@5.9.3)':
     dependencies:
-      convex: 1.51.0(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1)
-      convex-helpers: 0.1.137(convex@1.51.0(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(prettier@3.2.4)(react@18.3.1)(typescript@5.9.3)
+      convex: 1.51.2(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1)
+      convex-helpers: 0.1.137(convex@1.51.2(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(prettier@3.2.4)(react@18.3.1)(typescript@5.9.3)
       react: 18.3.1
     transitivePeerDependencies:
       - '@standard-schema/spec'
@@ -3292,10 +3304,10 @@ snapshots:
       - typescript
       - zod
 
-  '@convex-dev/batch-worker@0.3.4(convex@1.51.0(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(prettier@3.2.4)(react@18.3.1)(typescript@5.9.3)':
+  '@convex-dev/batch-worker@0.3.4(convex@1.51.2(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(prettier@3.2.4)(react@18.3.1)(typescript@5.9.3)':
     dependencies:
-      convex: 1.51.0(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1)
-      convex-helpers: 0.1.137(convex@1.51.0(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(prettier@3.2.4)(react@18.3.1)(typescript@5.9.3)
+      convex: 1.51.2(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1)
+      convex-helpers: 0.1.137(convex@1.51.2(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(prettier@3.2.4)(react@18.3.1)(typescript@5.9.3)
     transitivePeerDependencies:
       - '@standard-schema/spec'
       - hono
@@ -3304,21 +3316,21 @@ snapshots:
       - typescript
       - zod
 
-  '@convex-dev/eslint-plugin@6.0.1(convex@1.51.0(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(eslint@10.11.0(jiti@1.21.0)(supports-color@7.2.0))(supports-color@7.2.0)':
+  '@convex-dev/eslint-plugin@6.0.1(convex@1.51.2(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(eslint@10.11.0(jiti@1.21.0)(supports-color@7.2.0))(supports-color@7.2.0)':
     dependencies:
       '@typescript-eslint/parser': 8.58.2(eslint@10.11.0(jiti@1.21.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3)
       '@typescript-eslint/types': 8.58.2
       '@typescript-eslint/utils': 8.58.2(eslint@10.11.0(jiti@1.21.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3)
-      convex: 1.51.0(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1)
+      convex: 1.51.2(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1)
       eslint: 10.11.0(jiti@1.21.0)(supports-color@7.2.0)
       typescript: 5.9.3
     transitivePeerDependencies:
       - supports-color
 
-  '@convex-dev/rate-limiter@0.4.0(convex@1.51.0(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(prettier@3.2.4)(react@18.3.1)(typescript@5.9.3)':
+  '@convex-dev/rate-limiter@0.4.0(convex@1.51.2(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(prettier@3.2.4)(react@18.3.1)(typescript@5.9.3)':
     dependencies:
-      '@convex-dev/batch-worker': 0.3.4(convex@1.51.0(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(prettier@3.2.4)(react@18.3.1)(typescript@5.9.3)
-      convex: 1.51.0(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1)
+      '@convex-dev/batch-worker': 0.3.4(convex@1.51.2(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(prettier@3.2.4)(react@18.3.1)(typescript@5.9.3)
+      convex: 1.51.2(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1)
     optionalDependencies:
       react: 18.3.1
     transitivePeerDependencies:
@@ -4505,26 +4517,26 @@ snapshots:
 
   concat-map@0.0.1: {}
 
-  convex-helpers@0.1.128(convex@1.51.0(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(react@18.3.1)(typescript@5.9.3):
+  convex-helpers@0.1.128(convex@1.51.2(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(react@18.3.1)(typescript@5.9.3):
     dependencies:
-      convex: 1.51.0(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1)
+      convex: 1.51.2(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1)
     optionalDependencies:
       react: 18.3.1
       typescript: 5.9.3
 
-  convex-helpers@0.1.137(convex@1.51.0(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(prettier@3.2.4)(react@18.3.1)(typescript@5.9.3):
+  convex-helpers@0.1.137(convex@1.51.2(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1))(prettier@3.2.4)(react@18.3.1)(typescript@5.9.3):
     dependencies:
-      convex: 1.51.0(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1)
+      convex: 1.51.2(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1)
     optionalDependencies:
       prettier: 3.2.4
       react: 18.3.1
       typescript: 5.9.3
 
-  convex@1.51.0(@clerk/clerk-react@4.30.3(react@18.2.0))(react@18.2.0):
+  convex@1.51.2(@clerk/clerk-react@4.30.3(react@18.2.0))(react@18.2.0):
     dependencies:
       esbuild: 0.27.0
       prettier: 3.2.4
-      ws: 8.21.0
+      ws: 8.23.1
     optionalDependencies:
       '@clerk/clerk-react': 4.30.3(react@18.2.0)
       react: 18.2.0
@@ -4532,11 +4544,11 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  convex@1.51.0(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1):
+  convex@1.51.2(@clerk/clerk-react@4.30.3(react@18.3.1))(react@18.3.1):
     dependencies:
       esbuild: 0.27.0
       prettier: 3.2.4
-      ws: 8.21.0
+      ws: 8.23.1
     optionalDependencies:
       '@clerk/clerk-react': 4.30.3(react@18.3.1)
       react: 18.3.1
@@ -4544,11 +4556,11 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  convex@1.51.0(@clerk/clerk-react@5.61.3(react-dom@18.2.0(react@18.2.0))(react@18.2.0))(react@18.2.0):
+  convex@1.51.2(@clerk/clerk-react@5.61.3(react-dom@18.2.0(react@18.2.0))(react@18.2.0))(react@18.2.0):
     dependencies:
       esbuild: 0.27.0
       prettier: 3.2.4
-      ws: 8.21.0
+      ws: 8.23.1
     optionalDependencies:
       '@clerk/clerk-react': 5.61.3(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       react: 18.2.0
@@ -6231,6 +6243,8 @@ snapshots:
   wrappy@1.0.2: {}
 
   ws@8.21.0: {}
+
+  ws@8.23.1: {}
 
   yallist@4.0.0: {}
 

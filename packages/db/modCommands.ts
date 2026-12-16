@@ -42,6 +42,7 @@ export async function handleModText(
       reason:
         command.name === "spam" ? SPAM_REASON : command.reason ?? undefined,
       decidedBy: msg.author.id,
+      guildId: msg.guildId,
       apiToken,
     });
     await msg.delete().catch(() => {});

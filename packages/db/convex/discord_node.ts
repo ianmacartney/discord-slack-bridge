@@ -111,16 +111,9 @@ export const replyFromSlack = internalAction({
   },
   handler: async ({}, { channelId, userId, reply }) => {
     console.log(channelId, userId, reply);
-    const bot = await discordClient();
-    const channel = await bot.channels.fetch(channelId);
-    if (!channel) {
-      throw new Error(`Channel ${channelId} not found`);
-    }
-    if (!("send" in channel)) {
-      throw new Error("Cannot reply to categories");
-    }
-
-    await channel.send(`<@${userId}>: ${reply}`);
+    await sendMessage(discordRest(), channelId, {
+      content: `<@${userId}>: ${reply}`,
+    });
   },
 });
 

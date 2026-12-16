@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { DatabaseReader, env, internalQuery } from "./_generated/server";
+import { DatabaseReader, internalQuery } from "./_generated/server";
 import { apiMutation, apiQuery } from "./apiFunctions";
 import { nullable } from "convex-helpers/validators";
 import { Doc } from "./_generated/dataModel";
@@ -46,15 +46,6 @@ export const getModChannel = apiQuery({
       .unique();
     return row?.modChannelId ?? null;
   },
-});
-
-export const roleIds = apiQuery({
-  args: {},
-  returns: v.object({ moderatorRoleIds: v.string(), teamRoleIds: v.string() }),
-  handler: async () => ({
-    moderatorRoleIds: env.MODERATOR_ROLE_IDS ?? "",
-    teamRoleIds: env.TEAM_ROLE_IDS ?? "",
-  }),
 });
 
 export const setModChannel = apiMutation({

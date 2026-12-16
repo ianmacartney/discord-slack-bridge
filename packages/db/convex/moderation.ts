@@ -190,6 +190,10 @@ export const handleViolation = async (
     reason += "; member for 30+ days, a mod decides";
     outcome = "timeout";
   }
+  if (outcome === "ban" && message.fromVerified) {
+    reason += "; verified member, a mod decides";
+    outcome = "timeout";
+  }
   if (outcome === "reminder") {
     await ctx.scheduler.runAfter(0, internal.moderation_node.remind, {
       channelId,
@@ -530,7 +534,7 @@ export const applyPolicy = internalMutation({
     },
   ) => {
     const message = await ctx.db.get("messages", messageId);
-    if (!message) return null;
+    if (!message || message.privateChannel) return null;
     const min = THRESHOLD_DEFAULTS;
     // Jev often splits a scam between spam and fraud; together they count as spam.
     if (scamScore >= min.spam) {
@@ -922,6 +926,7 @@ export const actFromChat = apiMutation({
     discordMessageId: v.string(),
     reason: v.optional(v.string()),
     decidedBy: v.string(),
+    guildId: v.optional(v.string()),
   },
   returns: v.null(),
   handler: async (ctx, { action, reason, ...target }) => {

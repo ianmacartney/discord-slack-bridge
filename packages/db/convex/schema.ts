@@ -75,6 +75,8 @@ export const Messages = Table("messages", {
   privateChannel: v.optional(v.boolean()),
   fromModerator: v.optional(v.boolean()),
   fromTeam: v.optional(v.boolean()),
+  fromChampion: v.optional(v.boolean()),
+  fromVerified: v.optional(v.boolean()),
   guildId: v.optional(v.string()),
   ...DiscordMessage,
 });

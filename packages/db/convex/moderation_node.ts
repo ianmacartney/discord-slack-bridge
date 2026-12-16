@@ -17,7 +17,12 @@ import {
   RESTJSONErrorCodes,
   Routes,
 } from "discord.js";
-import { idList, isModerator, outranksMember } from "../shared/memberChecks";
+import {
+  CHAMPION_ROLE_IDS,
+  isModerator,
+  outranksMember,
+  TEAM_ROLE_ID,
+} from "../shared/memberChecks";
 import { internal } from "./_generated/api";
 import { Doc, Id } from "./_generated/dataModel";
 import { ActionCtx, env, internalAction } from "./_generated/server";
@@ -43,10 +48,11 @@ const safetyBlock = (
   if (!member) return null;
   if (member.user.bot && env.MODERATION_ALLOW_BOT_TARGETS !== "true")
     return "target is a bot";
-  if (isModerator(guild, member, idList(env.MODERATOR_ROLE_IDS)))
-    return "target is an admin or moderator";
-  if (member.roles.some((id) => idList(env.TEAM_ROLE_IDS).includes(id)))
+  if (isModerator(guild, member)) return "target is an admin or moderator";
+  if (member.roles.includes(TEAM_ROLE_ID))
     return "target is on the Convex team";
+  if (member.roles.some((id) => CHAMPION_ROLE_IDS.includes(id)))
+    return "target is a champion";
   if (!outranksMember(guild, me, member))
     return "target's top role is not below the bot's";
   return null;
@@ -646,11 +652,21 @@ export const postProposal = internalAction({
   },
 });
 
-const list = (counts: Record<string, number>, label = (k: string) => k) =>
-  Object.entries(counts)
+const EMBED_FIELD_MAX = 1024;
+
+const list = (counts: Record<string, number>, label = (k: string) => k) => {
+  const lines = Object.entries(counts)
     .sort(([, a], [, b]) => b - a)
-    .map(([k, n]) => `${label(k)}: ${n}`)
-    .join("\n") || "None";
+    .map(([k, n]) => `${label(k)}: ${n}`);
+  let shown = lines.length;
+  const text = () =>
+    [
+      ...lines.slice(0, shown),
+      ...(shown < lines.length ? [`and ${lines.length - shown} more`] : []),
+    ].join("\n");
+  while (text().length > EMBED_FIELD_MAX) shown--;
+  return text() || "None";
+};
 
 export const undo = apiAction({
   args: { actionId: v.id("moderationActions"), decidedBy: v.string() },
