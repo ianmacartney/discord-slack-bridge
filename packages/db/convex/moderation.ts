@@ -42,6 +42,9 @@ export const CHAT_TIMEOUT_MINUTES = VIOLATION_TIMEOUT_MINUTES;
 
 export const RAID_BAN_DELETE_DAYS = 7;
 
+const banDeleteDays = (kind: string) =>
+  RAID_KINDS.has(kind) ? RAID_BAN_DELETE_DAYS : BAN_DELETE_DAYS;
+
 export const get = internalQuery({
   args: { actionId: v.id("moderationActions") },
   handler: async (
@@ -222,9 +225,7 @@ export const handleViolation = async (
     await record(ctx, {
       ...base,
       action: "ban",
-      deleteMessageDays: RAID_KINDS.has(kind)
-        ? RAID_BAN_DELETE_DAYS
-        : BAN_DELETE_DAYS,
+      deleteMessageDays: banDeleteDays(kind),
       reason,
     });
     return;
@@ -853,7 +854,7 @@ const approveAndRun = async (
     channelId: alert.channelId ?? "",
     guildId: alert.guildId,
     discordMessageId: alert.discordMessageId,
-    deleteMessageDays: action === "ban" ? BAN_DELETE_DAYS : undefined,
+    deleteMessageDays: action === "ban" ? banDeleteDays(alert.kind) : undefined,
     decidedBy,
     alertId: alert._id,
     ...extra,
@@ -993,9 +994,12 @@ export const setReason = internalMutation({
   },
 });
 
-export const undo = apiMutation({
+export const recordUndo = internalMutation({
   args: { actionId: v.id("moderationActions"), decidedBy: v.string() },
-  returns: v.object({ ok: v.boolean(), status: v.optional(v.string()) }),
+  returns: v.object({
+    status: v.optional(v.string()),
+    undoId: v.optional(v.id("moderationActions")),
+  }),
   handler: async (ctx, { actionId, decidedBy }) => {
     const original = await ctx.db.get("moderationActions", actionId);
     if (
@@ -1004,7 +1008,7 @@ export const undo = apiMutation({
       original.status !== "executed" ||
       (original.action !== "ban" && original.action !== "timeout")
     ) {
-      return { ok: false, status: original?.status };
+      return { status: original?.status };
     }
     const action = original.action === "ban" ? "unban" : "untimeout";
     const later = await ctx.db
@@ -1023,7 +1027,7 @@ export const undo = apiMutation({
         a.status !== "skipped",
     );
     if (undone) {
-      return { ok: false, status: "already undone" };
+      return { status: "already undone" };
     }
     const undoId = await ctx.db.insert("moderationActions", {
       action,
@@ -1037,10 +1041,7 @@ export const undo = apiMutation({
       decidedBy,
       undoes: actionId,
     });
-    await ctx.scheduler.runAfter(0, internal.moderation_node.execute, {
-      actionId: undoId,
-    });
-    return { ok: true, status: action };
+    return { undoId };
   },
 });
 
@@ -1070,48 +1071,73 @@ const selfPromo = async (
   });
 };
 
-const SAMPLE = 2000;
+const WEEK_PAGE = 500;
 
-export const weekFor = internalQuery({
-  args: { guildId: v.string(), since: v.number() },
+const weekPage = {
+  guildId: v.string(),
+  since: v.number(),
+  cursor: v.union(v.string(), v.null()),
+};
+
+export const weekActions = internalQuery({
+  args: weekPage,
   returns: v.object({
-    actions: v.record(v.string(), v.number()),
-    byCategory: v.record(v.string(), v.number()),
-    undone: v.number(),
-    cards: v.number(),
-    stillOpen: v.number(),
-    decidedBy: v.record(v.string(), v.number()),
+    rows: v.array(
+      v.object({
+        action: v.string(),
+        category: v.string(),
+        auto: v.boolean(),
+        undone: v.boolean(),
+      }),
+    ),
+    cursor: v.string(),
+    isDone: v.boolean(),
   }),
-  handler: async ({ db }, { guildId, since }) => {
-    const [actions, alerts] = await Promise.all([
-      db
-        .query("moderationActions")
-        .withIndex("by_creation_time", (q) => q.gt("_creationTime", since))
-        .take(SAMPLE),
-      db
-        .query("modAlerts")
-        .withIndex("by_creation_time", (q) => q.gt("_creationTime", since))
-        .take(SAMPLE),
-    ]);
-    const mine = <T extends { guildId?: string }>(rows: T[]) =>
-      rows.filter((r) => !r.guildId || r.guildId === guildId);
-    const count = (keys: string[]) =>
-      keys.reduce<Record<string, number>>(
-        (acc, k) => ({ ...acc, [k]: (acc[k] ?? 0) + 1 }),
-        {},
-      );
-    const done = mine(actions).filter((a) => a.status === "executed");
+  handler: async ({ db }, { guildId, since, cursor }) => {
+    const page = await db
+      .query("moderationActions")
+      .withIndex("by_guildId", (q) =>
+        q.eq("guildId", guildId).gt("_creationTime", since),
+      )
+      .paginate({ numItems: WEEK_PAGE, cursor });
     return {
-      actions: count(done.map((a) => a.action)),
-      byCategory: count(
-        done.filter((a) => a.auto).map((a) => a.category ?? "other"),
-      ),
-      undone: done.filter((a) => a.undoes).length,
-      cards: mine(alerts).length,
-      stillOpen: mine(alerts).filter((a) => a.status === "open").length,
-      decidedBy: count(
-        mine(alerts).flatMap((a) => (a.handledBy ? [a.handledBy] : [])),
-      ),
+      rows: page.page
+        .filter((a) => a.status === "executed")
+        .map((a) => ({
+          action: a.action,
+          category: a.category ?? "other",
+          auto: a.auto,
+          undone: !!a.undoes,
+        })),
+      cursor: page.continueCursor,
+      isDone: page.isDone,
+    };
+  },
+});
+
+export const weekAlerts = internalQuery({
+  args: weekPage,
+  returns: v.object({
+    rows: v.array(
+      v.object({ open: v.boolean(), handledBy: v.optional(v.string()) }),
+    ),
+    cursor: v.string(),
+    isDone: v.boolean(),
+  }),
+  handler: async ({ db }, { guildId, since, cursor }) => {
+    const page = await db
+      .query("modAlerts")
+      .withIndex("by_guildId", (q) =>
+        q.eq("guildId", guildId).gt("_creationTime", since),
+      )
+      .paginate({ numItems: WEEK_PAGE, cursor });
+    return {
+      rows: page.page.map((a) => ({
+        open: a.status === "open",
+        handledBy: a.handledBy,
+      })),
+      cursor: page.continueCursor,
+      isDone: page.isDone,
     };
   },
 });

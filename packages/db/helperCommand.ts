@@ -3,7 +3,6 @@ import {
   ChatInputCommandInteraction,
   Message,
   MessageFlags,
-  PermissionFlagsBits as P,
   SlashCommandBuilder,
 } from "discord.js";
 import { api } from "./convex/_generated/api.js";
@@ -38,7 +37,7 @@ export const handleHelperText = async (
     await tell(
       "Only the person who asked, or a moderator, can give a helper point.",
     );
-    return false;
+    return true;
   }
   const target = msg.reference?.messageId
     ? await msg.fetchReference().catch(() => null)
@@ -75,7 +74,6 @@ export const leaderboardCommand = new SlashCommandBuilder()
   .setDescription(
     "The most helpful members, by helper points (moderators only)",
   )
-  .setDefaultMemberPermissions(P.ModerateMembers)
   .addIntegerOption((o) =>
     o
       .setName("count")
@@ -91,8 +89,9 @@ export const handleLeaderboardCommand = async (
   interaction: ChatInputCommandInteraction,
   convex: ConvexHttpClient,
   apiToken: string,
+  isModerator: boolean,
 ) => {
-  if (!interaction.memberPermissions?.has(P.ModerateMembers)) {
+  if (!isModerator) {
     await interaction.reply({
       content: "Only moderators can use this.",
       flags: MessageFlags.Ephemeral,

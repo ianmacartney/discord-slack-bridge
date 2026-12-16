@@ -3,7 +3,6 @@ import { internal } from "./_generated/api";
 import { Id } from "./_generated/dataModel";
 import {
   ActionCtx,
-  env,
   internalAction,
   internalMutation,
   internalQuery,
@@ -50,10 +49,7 @@ export async function chooseTags(
       instructions: `Does the forum tag "${t.name}" apply to this post? It applies when: ${when}`,
     };
   }
-  const config = await ctx.runQuery(internal.guildSettings.forGuild, {
-    guildId: guildId ?? undefined,
-  });
-  const { answers } = await decide({ post }, questions, config.decisionModel);
+  const { answers } = await decide({ post }, questions);
   const min = THRESHOLD_DEFAULTS.tag;
   const decisions: TagChoice[] = candidates.map((t) => {
     const answer = answers[t.id];
@@ -383,6 +379,6 @@ export const tagStatus = apiQuery({
       .query("guildSettings")
       .withIndex("by_guildId", (q) => q.eq("guildId", guildId))
       .unique();
-    return { modChannelId: row?.modChannelId ?? env.MOD_CHANNEL_ID ?? null };
+    return { modChannelId: row?.modChannelId ?? null };
   },
 });

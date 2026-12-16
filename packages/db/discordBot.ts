@@ -46,11 +46,6 @@ import {
   tagsCommand,
 } from "./tagCommand.js";
 import {
-  handleSettingsCommand,
-  SETTINGS_COMMANDS,
-  settingsCommands,
-} from "./settingsCommand.js";
-import {
   idList,
   isPublicChannel,
   MODERATOR_PERMISSIONS,
@@ -79,8 +74,8 @@ if (!autoReplyChannelId) {
 }
 
 const verifiedRoleId = process.env.VERIFICATION_ROLE_ID;
-const moderatorRoleIds = idList(process.env.MODERATOR_ROLE_IDS);
-const teamRoleIds = idList(process.env.TEAM_ROLE_IDS);
+let moderatorRoleIds: string[] = [];
+let teamRoleIds: string[] = [];
 
 const isTeam = (role: Role) =>
   teamRoleIds.includes(role.id) || isTeamRole(role.name);
@@ -93,6 +88,18 @@ const deploymentUrl = process.env.CONVEX_URL;
 if (!deploymentUrl) throw new Error("Specify CONVEX_URL as an env variable");
 console.log(`Server address: ${deploymentUrl}`);
 const convex = new ConvexHttpClient(deploymentUrl);
+
+const ROLE_IDS_REFRESH_MS = 10 * 60_000;
+
+const loadRoleIds = async () => {
+  try {
+    const ids = await convex.query(api.guildSettings.roleIds, { apiToken });
+    moderatorRoleIds = idList(ids.moderatorRoleIds);
+    teamRoleIds = idList(ids.teamRoleIds);
+  } catch (e) {
+    console.error("couldn't load role IDs from Convex", e);
+  }
+};
 
 const bot = new Client({
   intents: [
@@ -110,7 +117,6 @@ const BUILT_IN_COMMANDS = [
   modChannelCommand,
   forwardFromCommand,
   ...channelSettingCommands,
-  ...settingsCommands,
   leaderboardCommand,
 ];
 
@@ -127,6 +133,8 @@ const registerCommands = async (guild: Guild) => {
 };
 
 bot.on("clientReady", async () => {
+  await loadRoleIds();
+  setInterval(loadRoleIds, ROLE_IDS_REFRESH_MS);
   console.log(`Logged in as ${bot.user?.tag}!`);
   console.log(
     `Bot is in ${bot.guilds.cache.size} guilds: ${bot.guilds.cache.map((guild) => guild.name).join(", ")}`,
@@ -393,17 +401,14 @@ bot.on("interactionCreate", async (interaction) => {
 
   if (
     interaction.isChatInputCommand() &&
-    SETTINGS_COMMANDS.includes(interaction.commandName)
-  ) {
-    await handleSettingsCommand(interaction, convex, apiToken);
-    return;
-  }
-
-  if (
-    interaction.isChatInputCommand() &&
     interaction.commandName === "leaderboard"
   ) {
-    await handleLeaderboardCommand(interaction, convex, apiToken);
+    await handleLeaderboardCommand(
+      interaction,
+      convex,
+      apiToken,
+      interaction.inCachedGuild() && isModeratorMember(interaction.member),
+    );
     return;
   }
 
@@ -421,28 +426,35 @@ bot.on("interactionCreate", async (interaction) => {
       });
       return;
     }
+    const original = interaction.message.embeds[0];
+    const withFooter = (text: string, keepButton = false) => ({
+      components: keepButton ? interaction.message.components : [],
+      embeds: original
+        ? [
+            EmbedBuilder.from(original)
+              .setColor(CARD_COLOR.muted)
+              .setFooter({ text }),
+          ]
+        : [],
+      allowedMentions: { parse: [] },
+    });
     try {
-      const result = await convex.mutation(api.moderation.undo, {
+      await interaction.editReply(
+        withFooter(`Undoing, asked by ${interaction.user.username}`),
+      );
+      const result = await convex.action(api.moderation_node.undo, {
         actionId: actionId as Id<"moderationActions">,
         decidedBy: interaction.user.id,
         apiToken,
       });
-      const original = interaction.message.embeds[0];
-      await interaction.editReply({
-        components: [],
-        embeds: original
-          ? [
-              EmbedBuilder.from(original)
-                .setColor(CARD_COLOR.muted)
-                .setFooter({
-                  text: result.ok
-                    ? `Undone by ${interaction.user.username}`
-                    : `Not undone (${result.status ?? "not found"})`,
-                }),
-            ]
-          : [],
-        allowedMentions: { parse: [] },
-      });
+      await interaction.editReply(
+        withFooter(
+          result.ok
+            ? `Undone by ${interaction.user.username}`
+            : `Not undone (${result.status ?? "not found"})`,
+          !result.ok,
+        ),
+      );
     } catch (e) {
       console.error(e);
       await interaction.followUp({

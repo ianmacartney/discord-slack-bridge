@@ -302,9 +302,6 @@ export const classifyMessage = internalAction({
     );
 
     if (!message) return null;
-    const config = await ctx.runQuery(internal.guildSettings.forGuild, {
-      guildId: message.guildId,
-    });
 
     const state = {
       message: message.text,
@@ -318,11 +315,7 @@ export const classifyMessage = internalAction({
 
     // Moderators only get the support check, so nothing else Jev could say applies to them.
     if (message.isModerator) {
-      const { answers } = await decide(
-        state,
-        { dm: dmQuestion(true) },
-        config.decisionModel,
-      );
+      const { answers } = await decide(state, { dm: dmQuestion(true) });
       const dmScore = answers.dm.type === "noul" ? answers.dm.noul : 0;
       console.log(
         `support check on moderator ${message.author}: "${message.text.slice(0, 60)}" (dm ${dmScore})`,
@@ -335,22 +328,18 @@ export const classifyMessage = internalAction({
       return null;
     }
 
-    const { answers } = await decide(
-      state,
-      {
-        category: {
-          type: "choice",
-          instructions:
-            "Which category best describes this Discord message?" +
-            ONLY_THE_MESSAGE,
-          criteria: MESSAGE_CATEGORIES,
-        },
-        ban: BAN_QUESTION,
-        dm: dmQuestion(message.isModerator),
-        ...(pingedTeam ? TEAM_PING_QUESTIONS : {}),
+    const { answers } = await decide(state, {
+      category: {
+        type: "choice",
+        instructions:
+          "Which category best describes this Discord message?" +
+          ONLY_THE_MESSAGE,
+        criteria: MESSAGE_CATEGORIES,
       },
-      config.decisionModel,
-    );
+      ban: BAN_QUESTION,
+      dm: dmQuestion(message.isModerator),
+      ...(pingedTeam ? TEAM_PING_QUESTIONS : {}),
+    });
 
     const answer = answers.category;
     if (answer.type !== "choice")

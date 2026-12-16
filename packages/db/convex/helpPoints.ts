@@ -1,22 +1,18 @@
+import { TableAggregate } from "@convex-dev/aggregate";
 import { ConvexError, v } from "convex/values";
-import { internal } from "./_generated/api";
-import { DatabaseReader, internalMutation } from "./_generated/server";
+import { components, internal } from "./_generated/api";
+import { DataModel } from "./_generated/dataModel";
+import { internalMutation } from "./_generated/server";
 import { apiMutation, apiQuery } from "./apiFunctions";
 import { limitPerPerson } from "./limits";
 
 export const SMALLEST_POINT = 0.1;
 
-const ROWS_SAMPLE = 5000;
-
-const totalFor = async (db: DatabaseReader, discordUserId: string) =>
-  (
-    await db
-      .query("helpPoints")
-      .withIndex("by_discordUserId", (q) =>
-        q.eq("discordUserId", discordUserId),
-      )
-      .take(1000)
-  ).reduce((sum, row) => sum + row.points, 0);
+const ranks = new TableAggregate<{
+  Key: number;
+  DataModel: DataModel;
+  TableName: "helpers";
+}>(components.helperRanks, { sortKey: (helper) => -helper.points });
 
 export const give = apiMutation({
   args: {
@@ -46,8 +42,26 @@ export const give = apiMutation({
     if (!limit.ok) {
       throw new ConvexError("You already gave them a point today.");
     }
-    await ctx.db.insert("helpPoints", { ...args, points: 1 });
-    return await totalFor(ctx.db, args.discordUserId);
+    await ctx.db.insert("helpPoints", args);
+    const helper = await ctx.db
+      .query("helpers")
+      .withIndex("by_discordUserId", (q) =>
+        q.eq("discordUserId", args.discordUserId),
+      )
+      .unique();
+    if (helper) {
+      const points = helper.points + 1;
+      await ctx.db.patch("helpers", helper._id, { points });
+      await ranks.replace(ctx, helper, { ...helper, points });
+      return points;
+    }
+    const id = await ctx.db.insert("helpers", {
+      discordUserId: args.discordUserId,
+      points: 1,
+    });
+    const created = await ctx.db.get("helpers", id);
+    if (created) await ranks.insert(ctx, created);
+    return 1;
   },
 });
 
@@ -56,12 +70,17 @@ export const decay = internalMutation({
   returns: v.null(),
   handler: async (ctx, { cursor }) => {
     const page = await ctx.db
-      .query("helpPoints")
+      .query("helpers")
       .paginate({ numItems: 200, cursor: cursor ?? null });
-    for (const row of page.page) {
-      const points = row.points / 2;
-      if (points < SMALLEST_POINT) await ctx.db.delete("helpPoints", row._id);
-      else await ctx.db.patch("helpPoints", row._id, { points });
+    for (const helper of page.page) {
+      const points = helper.points / 2;
+      if (points < SMALLEST_POINT) {
+        await ctx.db.delete("helpers", helper._id);
+        await ranks.delete(ctx, helper);
+      } else {
+        await ctx.db.patch("helpers", helper._id, { points });
+        await ranks.replace(ctx, helper, { ...helper, points });
+      }
     }
     if (!page.isDone) {
       await ctx.scheduler.runAfter(0, internal.helpPoints.decay, {
@@ -87,23 +106,45 @@ export const leaderboard = apiQuery({
       }),
     ),
   }),
-  handler: async ({ db }, { limit, discordUserId }) => {
-    const totals = new Map<string, number>();
-    for (const row of await db.query("helpPoints").take(ROWS_SAMPLE)) {
-      totals.set(
-        row.discordUserId,
-        (totals.get(row.discordUserId) ?? 0) + row.points,
-      );
+  handler: async (ctx, { limit, discordUserId }) => {
+    const helpers = await ranks.count(ctx);
+    const rankOf = async (points: number) =>
+      1 +
+      (await ranks.count(ctx, {
+        bounds: { upper: { key: -points, inclusive: false } },
+      }));
+    if (discordUserId) {
+      const helper = await ctx.db
+        .query("helpers")
+        .withIndex("by_discordUserId", (q) =>
+          q.eq("discordUserId", discordUserId),
+        )
+        .unique();
+      return {
+        helpers,
+        rows: helper
+          ? [
+              {
+                discordUserId,
+                points: helper.points,
+                rank: await rankOf(helper.points),
+              },
+            ]
+          : [],
+      };
     }
-    const ranked = [...totals]
-      .sort((a, b) => b[1] - a[1])
-      .map(([id, points], i) => ({ discordUserId: id, points, rank: i + 1 }));
     const n = Math.min(Math.max(Math.floor(limit ?? 15), 1), 25);
-    return {
-      helpers: ranked.length,
-      rows: discordUserId
-        ? ranked.filter((r) => r.discordUserId === discordUserId)
-        : ranked.slice(0, n),
-    };
+    const { page } = await ranks.paginate(ctx, { pageSize: n });
+    const rows = [];
+    for (const item of page) {
+      const helper = await ctx.db.get("helpers", item.id);
+      if (!helper) continue;
+      rows.push({
+        discordUserId: helper.discordUserId,
+        points: helper.points,
+        rank: await rankOf(helper.points),
+      });
+    }
+    return { helpers, rows };
   },
 });

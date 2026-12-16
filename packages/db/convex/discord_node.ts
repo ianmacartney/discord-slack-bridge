@@ -2,7 +2,6 @@
 
 import { v } from "convex/values";
 import {
-  AllowedMentionsTypes,
   APIMessage,
   ChannelType,
   Client,
@@ -112,10 +111,16 @@ export const replyFromSlack = internalAction({
   },
   handler: async ({}, { channelId, userId, reply }) => {
     console.log(channelId, userId, reply);
-    await sendMessage(discordRest(), channelId, {
-      content: `<@${userId}>: ${reply}`,
-      allowed_mentions: { parse: [AllowedMentionsTypes.User] },
-    });
+    const bot = await discordClient();
+    const channel = await bot.channels.fetch(channelId);
+    if (!channel) {
+      throw new Error(`Channel ${channelId} not found`);
+    }
+    if (!("send" in channel)) {
+      throw new Error("Cannot reply to categories");
+    }
+
+    await channel.send(`<@${userId}>: ${reply}`);
   },
 });
 

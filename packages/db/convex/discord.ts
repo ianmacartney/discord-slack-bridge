@@ -199,6 +199,9 @@ export const receiveMessage = apiMutation({
     },
   ) => {
     if (!message.content && !message.attachments?.length) {
+      // We auto-reply with a special message that doesn't show up as content.
+      // This races with the original message, causing issues with duplicate
+      // Slack threads getting started, so just skip them here.
       return;
     }
     const authorId = await syncUser(ctx.db, author);
@@ -291,9 +294,14 @@ export const receiveMessage = apiMutation({
       });
     }
 
+    // If the message is in a channel with an associated Slack channel, forward
+    // it to that Slack channel.
+    //
+    // TODO: handle message type USER_JOIN
     if (
+      // 0: DEFAULT 19: REPLY
       (message.type === 0 || message.type === 19) &&
-      message.cleanContent &&
+      message.content &&
       dbChannel.slackChannelId
     ) {
       await ctx.scheduler.runAfter(0, internal.slack_node.sendMessage, {
@@ -311,6 +319,12 @@ export const receiveMessage = apiMutation({
     }
   },
 });
+
+function makeLinkUrl(dbThread: Doc<"threads"> | undefined) {
+  return dbThread
+    ? `https://discord.com/channels/1019350475847499849/${dbThread.id}`
+    : undefined;
+}
 
 // eslint-disable-next-line @convex-dev/require-args-validator
 export const updateMessage = mutation({
@@ -359,7 +373,7 @@ export const updateMessage = mutation({
   },
 });
 
-export const slackAuthor = async (db: DatabaseReader, author: DiscordUser) => {
+const slackAuthor = async (db: DatabaseReader, author: DiscordUser) => {
   const registration = await db
     .query("registrations")
     .withIndex("discordUserId", (q) => q.eq("discordUserId", author.id))
@@ -371,11 +385,6 @@ export const slackAuthor = async (db: DatabaseReader, author: DiscordUser) => {
     associatedAccountId: registration?.associatedAccountId ?? null,
   };
 };
-
-const linkUrl = (thread: Doc<"threads">) =>
-  thread.guildId
-    ? `https://discord.com/channels/${thread.guildId}/${thread.id}`
-    : undefined;
 
 export const deleteMessage = apiMutation({
   args: { id: v.string() },
@@ -401,19 +410,16 @@ export const deleteMessage = apiMutation({
   },
 });
 
-export function threadSlackParams(
-  channel: Doc<"channels">,
-  thread: Doc<"threads">,
-) {
+function threadSlackParams(channel: Doc<"channels">, thread: Doc<"threads">) {
   if (!channel.slackChannelId) {
     throw new Error("Channel not found:" + channel._id);
   }
   return {
     channel: channel.slackChannelId,
     channelName: channel.name,
-    threadTs: thread.slackThreadTs!,
+    threadTs: thread.slackThreadTs!, // ! is a bit of a lie
     title: thread.name + (thread.archived ? " (archived)" : ""),
-    linkUrl: linkUrl(thread),
+    linkUrl: makeLinkUrl(thread),
     emojis:
       (thread.appliedTags
         ?.map(
@@ -479,15 +485,21 @@ export const deleteThread = apiMutation({
     const channel = await db.get("channels", existing.channelId);
     if (!channel) throw new Error("Channel not found:" + existing.channelId);
     if (channel.slackChannelId && existing.slackThreadTs) {
+      // For now let's keep it around but just mark it as archived.
       await scheduler.runAfter(
         0,
         internal.slack_node.updateThread,
         threadSlackParams(channel, { ...existing, archived: true }),
       );
+      //   await scheduler.runAfter(0, internal.slack_node.deleteMessage, {
+      //     messageTs: existing.slackThreadTs,
+      //     channel: channel.slackChannelId,
+      //   });
     }
   },
 });
 
+// To refresh the info of all threads, if we change the format e.g.
 export const refreshThreads = internalMutation({
   args: {},
   handler: async (ctx) => {

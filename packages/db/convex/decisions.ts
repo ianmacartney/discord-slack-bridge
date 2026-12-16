@@ -40,10 +40,9 @@ export type JevResult<Q extends Record<string, JevQuestion>> = {
 export const decide = <Q extends Record<string, JevQuestion>>(
   state: unknown,
   questions: Q,
-  model = JEV_MODEL,
 ) =>
   callGateway<JevResult<Q>>("/alpha/decisions", {
-    model,
+    model: JEV_MODEL,
     state,
     questions,
   });

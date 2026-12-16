@@ -28,7 +28,6 @@ import type * as migrations from "../migrations.js";
 import type * as moderation from "../moderation.js";
 import type * as moderation_node from "../moderation_node.js";
 import type * as slack from "../slack.js";
-import type * as slackSignature from "../slackSignature.js";
 import type * as slack_node from "../slack_node.js";
 import type * as tagDefinitions from "../tagDefinitions.js";
 import type * as tagRules from "../tagRules.js";
@@ -68,7 +67,6 @@ declare const fullApi: ApiFromModules<{
   moderation: typeof moderation;
   moderation_node: typeof moderation_node;
   slack: typeof slack;
-  slackSignature: typeof slackSignature;
   slack_node: typeof slack_node;
   tagDefinitions: typeof tagDefinitions;
   tagRules: typeof tagRules;
@@ -110,4 +108,5 @@ export declare const internal: FilterApi<
 
 export declare const components: {
   rateLimiter: import("@convex-dev/rate-limiter/_generated/component.js").ComponentApi<"rateLimiter">;
+  helperRanks: import("@convex-dev/aggregate/_generated/component.js").ComponentApi<"helperRanks">;
 };

@@ -132,6 +132,10 @@ export const HelpPoints = Table("helpPoints", {
   discordUserId: v.string(),
   discordMessageId: v.string(),
   givenBy: v.string(),
+});
+
+export const Helpers = Table("helpers", {
+  discordUserId: v.string(),
   points: v.number(),
 });
 
@@ -207,12 +211,6 @@ export const GuildSettings = Table("guildSettings", {
   rulesChannelId: v.optional(nullable(v.string())),
   selfPromoChannelId: v.optional(nullable(v.string())),
   vipChannelIds: v.optional(v.array(v.string())),
-  models: v.optional(
-    v.object({
-      decision: v.optional(v.string()),
-      title: v.optional(v.string()),
-    }),
-  ),
 });
 
 export const ModAlerts = Table("modAlerts", {
@@ -302,9 +300,9 @@ export default defineSchema({
     .index("by_discordMessageId", ["discordMessageId"])
     .index("by_discordThreadId", ["discordThreadId"]),
   tagRules: TagRules.table.index("by_guildId", ["guildId"]),
-  modAlerts: ModAlerts.table.index("by_targetDiscordUserId", [
-    "targetDiscordUserId",
-  ]),
+  modAlerts: ModAlerts.table
+    .index("by_targetDiscordUserId", ["targetDiscordUserId"])
+    .index("by_guildId", ["guildId"]),
   tagDecisions: TagDecisions.table
     .index("by_threadId", ["threadId"])
     .index("by_guildId", ["guildId"]),
@@ -314,7 +312,8 @@ export default defineSchema({
     .index("by_targetDiscordUserId_and_action", [
       "targetDiscordUserId",
       "action",
-    ]),
+    ])
+    .index("by_guildId", ["guildId"]),
   channels: Channels.table.index("id", ["id"]),
   messages: Messages.table
     .index("id", ["id"])
@@ -326,9 +325,10 @@ export default defineSchema({
     .index("id", ["id"])
     .index("slackThreadTs", ["slackThreadTs"])
     .index("version", ["version"]),
-  helpPoints: HelpPoints.table
-    .index("by_discordUserId", ["discordUserId"])
-    .index("by_discordMessageId", ["discordMessageId"]),
+  helpPoints: HelpPoints.table.index("by_discordMessageId", [
+    "discordMessageId",
+  ]),
+  helpers: Helpers.table.index("by_discordUserId", ["discordUserId"]),
   users: Users.table
     .index("id", ["id"])
     .index("by_slackUserId", ["slackUserId"])

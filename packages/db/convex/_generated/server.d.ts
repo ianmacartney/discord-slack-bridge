@@ -38,8 +38,6 @@ type Env = {
   readonly MODERATION_ALLOW_BOT_TARGETS: string | undefined;
   readonly MODERATION_EXEMPT_USER_IDS: string | undefined;
   readonly MODERATOR_ROLE_IDS: string | undefined;
-  readonly MOD_CHANNEL_ID: string | undefined;
-  readonly SLACK_SIGNING_SECRET: string | undefined;
   readonly SLACK_TOKEN: string;
   readonly TEAM_ROLE_IDS: string | undefined;
   readonly VERIFICATION_DISCORD_TOKEN: string | undefined;

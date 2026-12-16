@@ -108,7 +108,8 @@ export const requestForward = apiMutation({
     if (!forumId) {
       return {
         ok: false,
-        reason: "No support forum is set. Use /forwardfrom set.",
+        reason:
+          "No support forum is set. Use /forwardfrom with the set action.",
       };
     }
     await ctx.scheduler.runAfter(0, internal.followup_node.forwardManually, {

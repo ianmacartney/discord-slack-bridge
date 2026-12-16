@@ -21,6 +21,7 @@ import { idList, isModerator, outranksMember } from "../shared/memberChecks";
 import { internal } from "./_generated/api";
 import { Doc, Id } from "./_generated/dataModel";
 import { ActionCtx, env, internalAction } from "./_generated/server";
+import { apiAction } from "./apiFunctions";
 import { discordRest, sendMessage } from "./discord_node";
 import { CARD_COLOR } from "./brandColors";
 import { VIOLATION_TITLES } from "./violations";
@@ -556,7 +557,7 @@ export const checkInvites = internalAction({
         await ctx.runMutation(internal.moderation.inviteViolation, {
           messageId,
           code,
-          confirmed: !!invite && !!guildId,
+          confirmed: !!guildId && !!invite?.guild?.id,
         });
         return null;
       }
@@ -651,6 +652,48 @@ const list = (counts: Record<string, number>, label = (k: string) => k) =>
     .map(([k, n]) => `${label(k)}: ${n}`)
     .join("\n") || "None";
 
+export const undo = apiAction({
+  args: { actionId: v.id("moderationActions"), decidedBy: v.string() },
+  returns: v.object({ ok: v.boolean(), status: v.optional(v.string()) }),
+  handler: async (ctx, args): Promise<{ ok: boolean; status?: string }> => {
+    const { status, undoId } = await ctx.runMutation(
+      internal.moderation.recordUndo,
+      args,
+    );
+    if (!undoId) return { ok: false, status };
+    await ctx.runAction(internal.moderation_node.execute, { actionId: undoId });
+    const done: Doc<"moderationActions"> | null = await ctx.runQuery(
+      internal.moderation.get,
+      { actionId: undoId },
+    );
+    return {
+      ok: done?.status === "executed",
+      status: done?.note ?? done?.status,
+    };
+  },
+});
+
+const tally = (keys: string[]) =>
+  keys.reduce<Record<string, number>>(
+    (acc, k) => ({ ...acc, [k]: (acc[k] ?? 0) + 1 }),
+    {},
+  );
+
+const allPages = async <T>(
+  load: (
+    cursor: string | null,
+  ) => Promise<{ rows: T[]; cursor: string; isDone: boolean }>,
+) => {
+  const rows: T[] = [];
+  let cursor: string | null = null;
+  for (;;) {
+    const page = await load(cursor);
+    rows.push(...page.rows);
+    if (page.isDone) return rows;
+    cursor = page.cursor;
+  }
+};
+
 export const postDigest = internalAction({
   args: {},
   returns: v.null(),
@@ -660,13 +703,34 @@ export const postDigest = internalAction({
       internal.moderation.guilds,
       {},
     );
+    const since = Date.now() - 7 * 24 * 60 * 60 * 1000;
     for (const guildId of guildIds) {
       const modChannelId = await modChannelOf(ctx, guildId);
       if (!modChannelId) continue;
-      const week = await ctx.runQuery(internal.moderation.weekFor, {
-        guildId,
-        since: Date.now() - 7 * 24 * 60 * 60 * 1000,
-      });
+      const done = await allPages((cursor) =>
+        ctx.runQuery(internal.moderation.weekActions, {
+          guildId,
+          since,
+          cursor,
+        }),
+      );
+      const cards = await allPages((cursor) =>
+        ctx.runQuery(internal.moderation.weekAlerts, {
+          guildId,
+          since,
+          cursor,
+        }),
+      );
+      const week = {
+        actions: tally(done.map((a) => a.action)),
+        byCategory: tally(done.filter((a) => a.auto).map((a) => a.category)),
+        undone: done.filter((a) => a.undone).length,
+        cards: cards.length,
+        stillOpen: cards.filter((a) => a.open).length,
+        decidedBy: tally(
+          cards.flatMap((a) => (a.handledBy ? [a.handledBy] : [])),
+        ),
+      };
       const embed = new EmbedBuilder()
         .setColor(CARD_COLOR.muted)
         .setTitle("Moderation this week")
